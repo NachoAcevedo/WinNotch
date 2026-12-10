@@ -35,6 +35,23 @@ public partial class NotchWindow : Window
         return true;
     }
 
+    // Bluetooth connection notice: waits for a HUD on screen to finish, dropped if the
+    // notch is open, hidden or under a fullscreen app.
+    private (string Name, int? Battery)? _pendingBluetooth;
+
+    private void TryShowPendingBluetooth()
+    {
+        if (_pendingBluetooth is not { } device) return;
+        if (!IsVisible || FullscreenOnThisMonitor || _vm.NotchState != NotchState.Closed)
+        {
+            _pendingBluetooth = null;
+            return;
+        }
+        if (HasActiveHud) return;
+        _pendingBluetooth = null;
+        (_dock == NotchDock.Top ? HudOverlay : VerticalHudOverlay).ShowBluetooth(device.Name, device.Battery);
+    }
+
     private void OnHudPresentationChanged() => Dispatcher.Invoke(() =>
     {
         ShowLyricLine();
@@ -55,6 +72,7 @@ public partial class NotchWindow : Window
             content.BeginAnimation(OpacityProperty, new DoubleAnimation(0, content.Opacity,
                 TimeSpan.FromMilliseconds(190)) { FillBehavior = FillBehavior.Stop });
         }
+        TryShowPendingBluetooth();
     });
 
     private void RefreshOverlayPresentation()
@@ -63,8 +81,11 @@ public partial class NotchWindow : Window
         double height;
         if (HasActiveHud)
         {
-            width = _dock == NotchDock.Top ? NotchConstants.HudWidth : 52;
-            height = _dock == NotchDock.Top ? 52 : NotchConstants.HudWidth;
+            var hud = _dock == NotchDock.Top ? HudOverlay : VerticalHudOverlay;
+            double hudW = hud.IsCompact ? NotchConstants.HudCompactWidth : NotchConstants.HudWidth;
+            double hudH = hud.IsCompact ? NotchConstants.HudCompactHeight : NotchConstants.HudHeight;
+            width = _dock == NotchDock.Top ? hudW : hudH;
+            height = _dock == NotchDock.Top ? hudH : hudW;
         }
         else if (_vm.NotchState == NotchState.Open)
         {
@@ -659,6 +680,11 @@ public partial class NotchWindow : Window
         VerticalHudOverlay.HudShown += OnHudPresentationChanged;
         HudOverlay.HudDismissed += OnHudDismissed;
         VerticalHudOverlay.HudDismissed += OnHudDismissed;
+        _services.Bluetooth.DeviceConnected += (name, battery) => Dispatcher.BeginInvoke(() =>
+        {
+            _pendingBluetooth = (name, battery);
+            TryShowPendingBluetooth();
+        });
         // Apply all persisted settings now that every component is bound —
         // without this, toggles like ShowMusicControls or ShowBattery only
         // take effect after the user touches a setting.
@@ -733,6 +759,8 @@ public partial class NotchWindow : Window
                             Style = (Style)FindResource("CardTab"),
                             Visibility = ShouldShowCard(cardPlugin.CardKey) ? Visibility.Visible : Visibility.Collapsed
                         };
+                        if (!string.IsNullOrEmpty(cardPlugin.CardIcon))
+                            Helpers.CardTabIcon.SetGlyph(tab, cardPlugin.CardIcon);
                         _pluginCardTabs[cardPlugin.CardKey] = tab;
                         if (cardPlugin.CardKey == "files") _shelfCardView = view as ShelfView;
                     }
@@ -1019,6 +1047,9 @@ public partial class NotchWindow : Window
     /// sized to fit the largest notch state (open) + shadow padding.
     /// The window never moves or resizes after this.
     /// </summary>
+    /// <summary>DIPs of the notch kept above the screen's top edge (hides the top seam).</summary>
+    private const double OffscreenTop = 2;
+
     private void PositionFixedWindow()
     {
         UpdateFixedWindowBounds();
@@ -1027,7 +1058,7 @@ public partial class NotchWindow : Window
         int w = (int)Math.Round(_fixedWindowWidth * _screenScale);
         int h = (int)Math.Round(_fixedWindowHeight * _screenScale);
         int x = _screenPhysical.Left + (_screenPhysical.Width - w) / 2;
-        int y = _screenPhysical.Top - (int)Math.Round(2 * _screenScale);
+        int y = _screenPhysical.Top - (int)Math.Round(OffscreenTop * _screenScale);
         WindowHelper.SetWindowRectPhysical(this, x, y, w, h);
     }
 
@@ -1112,13 +1143,13 @@ public partial class NotchWindow : Window
     {
         // Use the same width as OpenContent: shape insets (60) and margins (24).
         // Measuring the complete row includes the tabs, padding, gear and webcam.
-        double width = Math.Max(120, GetOpenWidth() - 84);
+        double width = Math.Max(120, GetOpenWidth() - OpenChromeWidth);
         MainOpenContent.Measure(new Size(width, double.PositiveInfinity));
         double height = Math.Ceiling(MainOpenContent.DesiredSize.Height);
         if (!_incomingFileDrag && PluginOpenPanel.Children.Count > 0)
             height += GetMeasuredPanelHeight(PluginOpenPanel, width);
-        // Only the shape's vertical insets (30) and outer content margins (16).
-        return height + 46;
+        // Off-screen strip plus the outer content margins (top + bottom).
+        return height + OffscreenTop + 2 * OpenContentGap;
     }
 
     private bool _cardLayoutRefreshPending;
@@ -1303,10 +1334,17 @@ public partial class NotchWindow : Window
         }
         else
         {
-            contentLeft = offsetX + topR + bottomR;
-            contentTop = offsetY + topR;
-            contentWidth = Math.Max(0, w - (topR + bottomR) * 2);
-            contentHeight = Math.Max(0, h - topR - bottomR);
+            // The curves only take the sides: vertically the body is flat from the screen
+            // edge to the bottom, so content gets its full visible height (minus the strip
+            // the window keeps above the screen) and centers the same above and below.
+            // Sideways the closed pill keeps clear of its bottom curves; open, only the ears
+            // are taken and OpenContent's margin leaves the same gap on all four sides.
+            // Blended with the open/closed crossfade so nothing jumps.
+            double sideInset = topR + bottomR * (1 - _currentContentOpacity);
+            contentLeft = offsetX + sideInset;
+            contentTop = offsetY + OffscreenTop;
+            contentWidth = Math.Max(0, w - sideInset * 2);
+            contentHeight = Math.Max(0, h - OffscreenTop);
         }
 
         System.Windows.Controls.Canvas.SetLeft(ContentGrid, contentLeft);
@@ -2173,8 +2211,15 @@ public partial class NotchWindow : Window
             ? CalendarView.ExpandedExtraWidth
             : 0;
 
-        return baseWidth + accessoryWidth + calendarWidth;
+        // Base widths were tuned with 84 DIP of side chrome; now it is OpenChromeWidth, and
+        // the notch narrows by the difference so the cards keep their width.
+        return baseWidth + accessoryWidth + calendarWidth - (84 - OpenChromeWidth);
     }
+
+    /// <summary>Gap between the open notch body and the card panel, the same on all four sides.</summary>
+    private const double OpenContentGap = 8;
+    /// <summary>Open notch width that is not content: both ears plus both side gaps.</summary>
+    private const double OpenChromeWidth = 2 * NotchConstants.OpenTopRadius + 2 * OpenContentGap;
 
     private void ApplyLiquidGlassEffect(bool enable)
     {

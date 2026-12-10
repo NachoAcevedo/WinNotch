@@ -19,6 +19,7 @@ public sealed class EarTrumpetPlugin : CardPluginBase
     public override string Description => "Control de volumen general, volumen por aplicación y salidas de audio.";
     public override string CardKey => "eartrumpet";
     public override string CardTitle => "Audio";
+    public override string? CardIcon => "\uE767";
     public override int CardOrder => 65;
     public override double CardHeight => 285;
     protected override UIElement CreateCard() => new AudioMixer();

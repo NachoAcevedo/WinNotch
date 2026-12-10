@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:WinNotch.Views"
         xmlns:comp="clr-namespace:WinNotch.Views.Components"
+        xmlns:helpers="clr-namespace:WinNotch.Helpers"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -17,21 +18,37 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Components/IconButtonStyle.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <!-- Icon tab: glyph (CardTabIcon.Glyph) + dot under the selected one; Header is the tooltip.
+                 Tabs without a glyph fall back to the Header text. -->
             <Style x:Key="CardTab" TargetType="TabItem">
                 <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
                 <Setter Property="Padding" Value="7,5"/>
                 <Setter Property="FontSize" Value="11"/>
                 <Setter Property="FontWeight" Value="Medium"/>
                 <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="ToolTip" Value="{Binding Header, RelativeSource={RelativeSource Self}}"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="TabItem">
-                            <Border x:Name="TabBackground" CornerRadius="{StaticResource InterfaceControlRadius}" Margin="0,0,2,0" Padding="{TemplateBinding Padding}" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
-                                <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
+                            <Grid x:Name="TabRoot" Width="32" Height="30" Margin="2,0">
+                                <Border x:Name="TabBackground" CornerRadius="{StaticResource InterfaceControlRadius}" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"/>
+                                <TextBlock x:Name="TabGlyph" Text="{Binding (helpers:CardTabIcon.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" FontWeight="Normal"
+                                           Foreground="{TemplateBinding Foreground}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,3"/>
+                                <ContentPresenter x:Name="TabText" ContentSource="Header" Visibility="Collapsed"
+                                                  Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Ellipse x:Name="TabDot" Width="4" Height="4" Fill="{DynamicResource AccentBrush}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2" Visibility="Hidden"/>
+                            </Grid>
                             <ControlTemplate.Triggers>
+                                <Trigger Property="helpers:CardTabIcon.Glyph" Value="{x:Null}">
+                                    <Setter TargetName="TabGlyph" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="TabText" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="TabRoot" Property="Width" Value="NaN"/>
+                                </Trigger>
                                 <Trigger Property="Header" Value="{x:Null}">
-                                    <Setter TargetName="TabBackground" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="TabRoot" Property="Visibility" Value="Collapsed"/>
                                 </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="TabBackground" Property="Background" Value="{DynamicResource HoverOverlayBrush}"/>
@@ -40,8 +57,8 @@
                                     <Setter TargetName="TabBackground" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="TabBackground" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                    <Setter TargetName="TabDot" Property="Visibility" Value="Visible"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -149,7 +166,9 @@
                 </Grid>
 
                 <!-- Open state content -->
-                <Grid x:Name="OpenContent" Opacity="0" Margin="12,6,12,10">
+                <!-- Same gap (OpenContentGap) between the notch body and the card panel on all four
+                     sides; the panel's radius (12) + 8 matches the notch's bottom radius (20). -->
+                <Grid x:Name="OpenContent" Opacity="0" Margin="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -174,8 +193,10 @@
                                 <ControlTemplate TargetType="TabControl">
                                     <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="{StaticResource InterfacePanelRadius}" Padding="4">
                                         <DockPanel LastChildFill="True">
-                                            <Border x:Name="CardHeader" DockPanel.Dock="Top" Padding="0,0,0,4">
-                                                <UniformGrid IsItemsHost="True" Rows="1"/>
+                                            <!-- Icon row, set apart from the card by a hairline -->
+                                            <Border x:Name="CardHeader" DockPanel.Dock="Top" Padding="0,0,0,4" Margin="8,0,8,4"
+                                                    BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SeparatorBrush}">
+                                                <StackPanel IsItemsHost="True" Orientation="Horizontal" HorizontalAlignment="Center"/>
                                             </Border>
                                             <Border x:Name="CardBody" Background="Transparent" Padding="6,3,6,4" ClipToBounds="True">
                                                 <ContentPresenter ContentSource="SelectedContent"/>
@@ -189,10 +210,10 @@
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </TabControl.Template>
-                            <TabItem x:Name="MusicCardTab" Header="Media" Style="{StaticResource CardTab}">
+                            <TabItem x:Name="MusicCardTab" Header="Media" helpers:CardTabIcon.Glyph="&#xE8D6;" Style="{StaticResource CardTab}">
                                 <views:MusicPlayerView x:Name="MusicPlayer"/>
                             </TabItem>
-                            <TabItem x:Name="CalendarCardTab" Header="Calendario" Style="{StaticResource CardTab}">
+                            <TabItem x:Name="CalendarCardTab" Header="Calendario" helpers:CardTabIcon.Glyph="&#xE787;" Style="{StaticResource CardTab}">
                                 <Grid x:Name="CalendarPanel">
                                     <views:CalendarView x:Name="CalendarPanel_View"/>
                                 </Grid>
@@ -244,7 +265,8 @@
                 </StackPanel>
 
                 <!-- Transient HUDs are independent of the closed/minimal content opacity. -->
-                <views:HudOverlay x:Name="HudOverlay" VerticalAlignment="Center" Margin="6,0,6,0"/>
+                <!-- The content area starts 14 from the body edge: icon/tile there, text ends 16 from the right. -->
+                <views:HudOverlay x:Name="HudOverlay" VerticalAlignment="Center" Margin="0,0,2,0"/>
                 <views:HudOverlay x:Name="VerticalHudOverlay" HorizontalAlignment="Center" VerticalAlignment="Center" Width="280" Height="24">
                     <views:HudOverlay.LayoutTransform><RotateTransform Angle="90"/></views:HudOverlay.LayoutTransform>
                 </views:HudOverlay>

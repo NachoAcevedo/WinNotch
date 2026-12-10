@@ -161,6 +161,7 @@ public sealed class AgentCardPlugin : CardPluginBase
     public override string CardKey => "agent";
 
     public override string CardTitle => "IA";
+    public override string? CardIcon => "\uE99A";
 
     public override int CardOrder => 50;
 

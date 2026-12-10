@@ -159,7 +159,9 @@ internal sealed class BatteryMonitor
             if (!device.Online || device.Level is not (>= 0 and <= 100)) continue;
             string key = device.Identity;
             online.Add(key);
-            if ((_hasBaseline && !_online.Contains(key)) || _connections.ContainsKey(key))
+            // WinNotch already announces Bluetooth connections the moment they happen
+            // (BluetoothService): only dongles / USB get a "Conectado" notice from here.
+            if (!IsBluetooth(device) && ((_hasBaseline && !_online.Contains(key)) || _connections.ContainsKey(key)))
                 _connections[key] = device;
 
             _lastReadings.TryGetValue(key, out var previous);
@@ -199,6 +201,10 @@ internal sealed class BatteryMonitor
             _full.Remove(key);
         UpdateDisplay();
     }
+
+    private static bool IsBluetooth(DeviceBattery device) =>
+        device.Key?.StartsWith("bt:", StringComparison.OrdinalIgnoreCase) == true ||
+        string.Equals(device.Via, "bluetooth", StringComparison.OrdinalIgnoreCase);
 
     private bool IsLow(DeviceBattery device) =>
         _preferences.For(device.Identity).LowThreshold is > 0 and var threshold &&

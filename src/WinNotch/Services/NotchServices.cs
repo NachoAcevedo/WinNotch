@@ -30,6 +30,7 @@ public sealed class NotchServices : IDisposable
     public MediaFeedbackService MediaFeedback { get; } = new();
     public WebcamService Webcam { get; } = new();
     public LyricsService Lyrics { get; } = new();
+    public BluetoothService Bluetooth { get; } = new();
 
     private Task? _initTask;
 
@@ -63,6 +64,7 @@ public sealed class NotchServices : IDisposable
         Calendar.Initialize();
         Webcam.SetTargetFps(settings.WebcamFps);
         Fullscreen.Start();
+        Bluetooth.Start();
     }
 
     public void Dispose()
@@ -80,6 +82,7 @@ public sealed class NotchServices : IDisposable
         Fullscreen.Dispose();
         Webcam.Dispose();
         Lyrics.Dispose();
+        Bluetooth.Dispose();
     }
 
     public void ApplyFeedbackSettings(AppSettings settings)

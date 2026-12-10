@@ -57,6 +57,7 @@ def main():
                     "charging": device.charging,
                     "online": device.online,
                     "kind": device.kind,
+                    "via": device.via,
                     "approximate": bool(device.approx),
                     "secondsLeft": round(remaining) if remaining is not None else None,
                 }

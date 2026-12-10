@@ -29,7 +29,8 @@ public sealed class NotchAutoWidthPlugin : PluginBase
     private const double SidePadding = 40.0 + 12.0;
     private static readonly Thickness ContentMargin = new Thickness(4, 0, 4, 0);
     private const double MinWidth = 100.0;
-    private static readonly Thickness ClosedMargin = new Thickness(0, -2, 0, -10);
+    // WinNotch now gives content the full height of the body: no vertical correction needed.
+    private static readonly Thickness ClosedMargin = new Thickness(0);
 
     private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
     private static readonly FieldInfo? WidthSpringField = typeof(NotchWindow).GetField("_widthSpring", Flags);
@@ -198,10 +199,9 @@ public sealed class NotchAutoWidthPlugin : PluginBase
             closed.HorizontalAlignment = HorizontalAlignment.Center;
         }
 
-        // WinNotch ubica el contenido entre la curva superior (6) y la inferior (14): le quedan
-        // 10 px de alto, 4 por encima del centro, y la carátula sale recortada. Se agranda el
-        // área a 4 px de cada borde del notch (márgenes negativos) y el área de contenido deja
-        // de recortar mientras el notch está cerrado (ver AdjustTarget).
+        // El contenido ya ocupa todo el alto del notch (WinNotch centra igual arriba y abajo):
+        // solo se vuelve al margen 0 por si quedó el de versiones viejas, y el área de
+        // contenido deja de recortar mientras el notch está cerrado (ver AdjustTarget).
         if (ContentGridField?.GetValue(window) is Grid contentGrid && contentGrid.ClipToBounds)
         {
             contentGrid.ClipToBounds = false;

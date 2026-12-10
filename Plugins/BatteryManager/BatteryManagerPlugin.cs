@@ -17,6 +17,7 @@ public sealed class BatteryManagerPlugin : CardPluginBase, IConfigurablePlugin
     public override string Description => "Batería de periféricos Bluetooth y USB compatibles.";
     public override string CardKey => "batterymanager";
     public override string CardTitle => "Baterías";
+    public override string? CardIcon => "\uE850";
     public override int CardOrder => 66;
     public override double CardHeight => 205;
     private const string SettingsFile = "batterymanager-settings.json";
@@ -135,7 +136,7 @@ internal enum BatteryAlert { Connection, Full, Low }
 
 internal enum BatteryBand { Normal, Low, Critical }
 
-internal sealed record DeviceBattery(string Name, int? Level, bool Charging, bool Online, string Kind, bool Approximate, string? Key, long? SecondsLeft = null, bool ShowEstimate = true)
+internal sealed record DeviceBattery(string Name, int? Level, bool Charging, bool Online, string Kind, bool Approximate, string? Key, long? SecondsLeft = null, bool ShowEstimate = true, string? Via = null)
 {
     public string Identity => string.IsNullOrEmpty(Key) ? $"{Kind}:{Name}" : Key;
     public BatteryBand Band => Level switch

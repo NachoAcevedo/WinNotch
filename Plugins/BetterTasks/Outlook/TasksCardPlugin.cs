@@ -270,6 +270,7 @@ public sealed class TasksCardPlugin : CardPluginBase
     public override string CardKey => "tasks";
 
     public override string CardTitle => "Tareas";
+    public override string? CardIcon => "\uE9D5";
 
     public override int CardOrder => 40;
 

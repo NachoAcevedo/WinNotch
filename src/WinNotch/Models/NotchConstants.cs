@@ -21,8 +21,13 @@ public static class NotchConstants
     public const double PeekWidth = 220;
     public const double PeekHeight = 34;
 
-    // HUD dimensions (wider for volume/brightness slider)
+    // HUD dimensions, by size class. Popup: icon tile + title + detail (music, batteries,
+    // plugin alerts). Compact: level or on/off pill (volume, brightness, mic, caps lock).
+    // Content area is the shape minus the curves: width - 40, height - 20.
     public const double HudWidth = 360;
+    public const double HudHeight = 56;
+    public const double HudCompactWidth = 244;
+    public const double HudCompactHeight = 38;
 
     // Open dimensions (sized to fit music player content)
     public const double OpenWidth = 460;

@@ -10,6 +10,7 @@ public sealed class FilesCardPlugin : CardPluginBase
  public override string Description => "Tarjeta independiente: Archivos";
  public override string CardKey => "files";
  public override string CardTitle => "Archivos";
+ public override string? CardIcon => "\uE7B8";
  public override int CardOrder => 60;
  public override double CardHeight => 190;
  protected override UIElement CreateCard() => CreateShelf();

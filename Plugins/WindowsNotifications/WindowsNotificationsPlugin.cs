@@ -17,6 +17,7 @@ public sealed class WindowsNotificationsPlugin : CardPluginBase
     public override string Description => "Muestra las notificaciones actuales del centro de Windows.";
     public override string CardKey => "notifications";
     public override string CardTitle => "Notifications";
+    public override string? CardIcon => "\uEA8F";
     public override int CardOrder => 67;
     public override double CardHeight => 260;
     protected override UIElement CreateCard() => new NotificationCard();

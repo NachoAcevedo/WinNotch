@@ -5,11 +5,11 @@
 
     <!-- Compact inline HUD shown in closed notch for volume/brightness changes -->
     <Grid>
-    <Grid x:Name="LevelContent" HorizontalAlignment="Center" VerticalAlignment="Center"
-          Margin="6,0,6,0">
+    <!-- Icon on the left edge, state word on the right, bar / label filling the middle -->
+    <Grid x:Name="LevelContent" VerticalAlignment="Center">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
@@ -20,19 +20,28 @@
                    FontSize="14"
                    Foreground="{DynamicResource HudIconBrush}"
                    VerticalAlignment="Center"
-                   Margin="0,0,8,0"/>
+                   Margin="0,0,10,0"/>
+
+        <!-- Label (mic / caps lock: no level, the word on the right carries the state) -->
+        <TextBlock x:Name="HudLabel"
+                   Grid.Column="1"
+                   Visibility="Collapsed"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   FontSize="11" FontWeight="SemiBold"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"/>
 
         <!-- Slider track -->
-        <Border Grid.Column="1" Width="150"
-                Height="6"
-                CornerRadius="3"
+        <Border x:Name="HudTrack" Grid.Column="1"
+                Height="5"
+                CornerRadius="2.5"
                 Background="{DynamicResource ProgressTrackBrush}"
                 VerticalAlignment="Center"
                 Cursor="Hand"
                 MouseLeftButtonDown="OnSliderClick">
             <Border x:Name="SliderFill"
-                    Height="6"
-                    CornerRadius="3"
+                    Height="5"
+                    CornerRadius="2.5"
                     Background="{DynamicResource HudSliderFillBrush}"
                     HorizontalAlignment="Left"/>
         </Border>
@@ -42,22 +51,21 @@
                    Grid.Column="2"
                    Text="50%"
                    Foreground="{DynamicResource TextSecondaryBrush}"
-                   FontSize="10" FontWeight="Bold"
+                   FontSize="11" FontWeight="SemiBold"
                    VerticalAlignment="Center"
                    Margin="8,0,0,0"
-                   MinWidth="28"
-                   TextAlignment="Center"/>
+                   MinWidth="30"
+                   TextAlignment="Right"/>
     </Grid>
-    <Grid x:Name="FeedbackContent" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,0">
-        <!-- Text column is star-sized so long titles trim with an ellipsis instead of
-             overflowing the centered grid and clipping the icon on the left. -->
+    <Grid x:Name="FeedbackContent" Visibility="Collapsed" VerticalAlignment="Center">
+        <!-- Tile on the left edge, text up to the right edge (trims with an ellipsis). -->
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Border Width="28" Height="28" CornerRadius="{StaticResource InterfaceControlRadius}" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0" VerticalAlignment="Center">
-            <TextBlock x:Name="FeedbackIcon" FontFamily="Segoe Fluent Icons" FontSize="17" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0" VerticalAlignment="Center">
+            <TextBlock x:Name="FeedbackIcon" FontFamily="Segoe Fluent Icons" FontSize="18" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
         </Border>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-            <TextBlock x:Name="FeedbackTitle" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="FeedbackDetail" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="FeedbackTitle" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="FeedbackDetail" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
     </Grid>
     </Grid>

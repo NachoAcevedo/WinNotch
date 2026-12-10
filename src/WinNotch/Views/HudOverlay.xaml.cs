@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WinNotch.Services;
 
@@ -26,6 +27,23 @@ public partial class HudOverlay : UserControl
     internal bool ShowsMusic => IsShowing && _currentType == HudType.Music;
     internal bool ShowsInFullscreen => IsShowing && _currentType is HudType.Volume or HudType.CapsLock or HudType.Music or HudType.Microphone;
 
+    /// <summary>
+    /// Size class of the HUD showing: compact pill (level / on-off states) or popup
+    /// (icon tile + title + detail). The notch sizes itself from this.
+    /// </summary>
+    public bool IsCompact => IsCompactType(_currentType);
+    private static bool IsCompactType(HudType type) =>
+        type is HudType.Volume or HudType.Brightness or HudType.Microphone or HudType.CapsLock;
+
+    private static readonly TimeSpan CompactDuration = TimeSpan.FromMilliseconds(1500);
+    private static readonly TimeSpan PopupDuration = TimeSpan.FromMilliseconds(3000);
+    // Content waits for the shape to start growing, then fades in; fades out with the shrink.
+    private static readonly TimeSpan FadeInDelay = TimeSpan.FromMilliseconds(90);
+    private static readonly TimeSpan FadeIn = TimeSpan.FromMilliseconds(160);
+    private static readonly TimeSpan FadeOut = TimeSpan.FromMilliseconds(90);
+    private bool? _shownCompact;
+    private bool _fadingOut;
+
     /// <summary>Reflects the ShowVolumeHud setting.</summary>
     private bool _volumeHudEnabled = true;
     public bool VolumeHudEnabled
@@ -42,7 +60,7 @@ public partial class HudOverlay : UserControl
         set { _brightnessHudEnabled = value; if (!value && _currentType == HudType.Brightness) Dismiss(); }
     }
 
-    private enum HudType { None, Volume, Brightness, CapsLock, Music, Microphone, DeviceBattery }
+    private enum HudType { None, Volume, Brightness, CapsLock, Music, Microphone, DeviceBattery, Bluetooth }
     private bool _capsLockFeedbackEnabled = true;
     public bool CapsLockFeedbackEnabled
     {
@@ -100,8 +118,7 @@ public partial class HudOverlay : UserControl
     private void ShowVolume(float volume, bool muted)
     {
         if (!IsActive || !VolumeHudEnabled) return;
-        LevelContent.Visibility = Visibility.Visible;
-        FeedbackContent.Visibility = Visibility.Collapsed;
+        ShowLevelLayout(withTrack: true);
         _currentType = HudType.Volume;
 
         string icon = muted ? "\uE74F" : volume switch
@@ -123,15 +140,10 @@ public partial class HudOverlay : UserControl
     private void ShowBrightness(int brightness)
     {
         if (!IsActive || !BrightnessHudEnabled) return;
-        LevelContent.Visibility = Visibility.Visible;
-        FeedbackContent.Visibility = Visibility.Collapsed;
+        ShowLevelLayout(withTrack: true);
         _currentType = HudType.Brightness;
 
-        HudIcon.Text = brightness switch
-        {
-            < 33 => "\uE706",
-            _ => "\uE706"
-        };
+        HudIcon.Text = "\uE706";
 
         HudPercent.Text = $"{brightness}%";
         UpdateSliderFill(brightness / 100f);
@@ -153,14 +165,12 @@ public partial class HudOverlay : UserControl
         capsLock.Changed += enabled => Dispatcher.BeginInvoke(() =>
         {
             if (!IsActive || !CapsLockFeedbackEnabled) return;
-            _currentType = HudType.CapsLock;
-            ShowFeedback("⇪", enabled ? "Mayúsculas activadas" : "Mayúsculas desactivadas", "Caps Lock");
+            ShowState(HudType.CapsLock, "\uE8F8", "Mayúsculas", enabled ? "Activadas" : "Desactivadas");
         });
         services.MicrophoneMuteChanged += muted => Dispatcher.BeginInvoke(() =>
         {
             if (!IsActive) return;
-            _currentType = HudType.Microphone;
-            ShowFeedback(muted ? "\uEC54" : "\uE720", muted ? "Micrófono silenciado" : "Micrófono activado", "");
+            ShowState(HudType.Microphone, muted ? "\uEC54" : "\uE720", "Micrófono", muted ? "Silenciado" : "Activo");
         });
         music.Changed += (icon, title, detail) => Dispatcher.Invoke(() =>
         {
@@ -168,6 +178,12 @@ public partial class HudOverlay : UserControl
             _currentType = HudType.Music;
             ShowFeedback(icon, title, detail);
         });
+    }
+
+    internal void ShowBluetooth(string name, int? battery)
+    {
+        _currentType = HudType.Bluetooth;
+        ShowFeedback("\uE702", name, battery is int level ? $"Conectado · {level}%" : "Conectado");
     }
 
     internal void ShowDeviceBattery(string name, int level, bool critical, string status)
@@ -178,8 +194,30 @@ public partial class HudOverlay : UserControl
             status == "Batería baja" ? System.Windows.Media.Brushes.Goldenrod : null);
     }
 
+    private void ShowLevelLayout(bool withTrack)
+    {
+        LevelContent.Visibility = Visibility.Visible;
+        FeedbackContent.Visibility = Visibility.Collapsed;
+        HudTrack.Visibility = withTrack ? Visibility.Visible : Visibility.Collapsed;
+        HudLabel.Visibility = withTrack ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Compact on/off state (mic, caps lock): icon, label and the state word, no level.</summary>
+    private void ShowState(HudType type, string icon, string label, string state)
+    {
+        ShowLevelLayout(withTrack: false);
+        _currentType = type;
+        HudIcon.Text = icon;
+        HudLabel.Text = label;
+        HudPercent.Text = state;
+        Show();
+    }
+
     private void ShowFeedback(string icon, string title, string detail, System.Windows.Media.Brush? accent = null)
     {
+        // Plugins call this by reflection without setting a type: anything here is a popup.
+        if (IsCompactType(_currentType))
+            _currentType = HudType.None;
         LevelContent.Visibility = Visibility.Collapsed;
         FeedbackContent.Visibility = Visibility.Visible;
         FeedbackIcon.Text = icon switch { "⇪" => "\uE8F8", "♫" => "\uE8D6", "▶" => "\uE768", "⏸" => "\uE769", _ => icon };
@@ -197,29 +235,65 @@ public partial class HudOverlay : UserControl
     {
         if (!IsActive) return;
 
+        bool compact = IsCompact;
+        bool wasShowing = Visibility == Visibility.Visible && !_fadingOut;
+        // Same size class already on screen: the value updates in place, no re-fade.
+        if (!wasShowing || _shownCompact != compact)
+        {
+            _fadingOut = false;
+            // Base value 0 so it stays hidden during the delay (before the clock starts).
+            Opacity = 0;
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, FadeIn) { BeginTime = FadeInDelay });
+        }
+        _shownCompact = compact;
+
         Visibility = Visibility.Visible;
         HudShown?.Invoke();
 
-        // Auto-dismiss after 2 seconds
         if (_dismissTimer == null)
         {
-            _dismissTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _dismissTimer = new DispatcherTimer();
             _dismissTimer.Tick += (_, _) =>
             {
                 _dismissTimer!.Stop();
-                Dismiss();
+                Dismiss(animate: true);
             };
         }
         _dismissTimer.Stop();
+        // Set before Start: plugins that stretch an alert set Interval after calling ShowFeedback.
+        _dismissTimer.Interval = compact ? CompactDuration : PopupDuration;
         _dismissTimer.Start();
     }
 
-    public void Dismiss()
+    public void Dismiss() => Dismiss(animate: false);
+
+    /// <summary>
+    /// Hides the HUD. Animated: the content fades out first, then the notch shrinks back.
+    /// </summary>
+    public void Dismiss(bool animate)
     {
         _dismissTimer?.Stop();
         if (Visibility != Visibility.Visible) return;
+        if (!animate)
+        {
+            Collapse();
+            return;
+        }
+        if (_fadingOut) return;
+        _fadingOut = true;
+        var fade = new DoubleAnimation(0, FadeOut);
+        fade.Completed += (_, _) => { if (_fadingOut) Collapse(); };
+        BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void Collapse()
+    {
+        _fadingOut = false;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 1;
         Visibility = Visibility.Collapsed;
         _currentType = HudType.None;
+        _shownCompact = null;
         HudDismissed?.Invoke();
     }
 

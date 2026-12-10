@@ -5,7 +5,8 @@
   WinNotch (DynamicResource), que el plugin recalcula con la paleta Nectar.
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:helpers="clr-namespace:WinNotch.Helpers;assembly=WinNotch">
 
     <Style x:Key="NectarKeyboardFocus" TargetType="Control">
         <Setter Property="Template">
@@ -119,9 +120,11 @@
         </Setter>
     </Style>
 
-    <!-- ===== Pestañas de tarjetas del notch abierto: chips cuadrados ===== -->
+    <!-- ===== Pestañas de tarjetas del notch abierto: chips cuadrados con ícono ===== -->
+    <!-- El glyph sale de CardTabIcon.Glyph; el Header queda como tooltip. Sin glyph, muestra el texto. -->
     <Style x:Key="CardTab" TargetType="TabItem">
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="ToolTip" Value="{Binding Header, RelativeSource={RelativeSource Self}}" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource NectarKeyboardFocus}" />
         <Setter Property="FontFamily" Value="{DynamicResource NectarFont}" />
         <Setter Property="FontSize" Value="11" />
@@ -132,11 +135,25 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
-                    <Border x:Name="Bg" CornerRadius="6" Background="Transparent" Margin="2,0" Padding="4,5">
-                        <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          RecognizesAccessKey="True" />
+                    <Border x:Name="Bg" CornerRadius="6" Background="Transparent" Margin="2,0" Width="34" Height="28">
+                        <Grid>
+                            <TextBlock x:Name="Glyph" Text="{Binding (helpers:CardTabIcon.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" FontWeight="Normal"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <ContentPresenter x:Name="Text" ContentSource="Header" Visibility="Collapsed" Margin="4,0"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="helpers:CardTabIcon.Glyph" Value="{x:Null}">
+                            <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="Text" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Bg" Property="Width" Value="NaN" />
+                        </Trigger>
+                        <Trigger Property="Header" Value="{x:Null}">
+                            <Setter TargetName="Bg" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bg" Property="Background" Value="{DynamicResource HoverOverlayBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
