@@ -27,7 +27,7 @@ public partial class HudOverlay : UserControl
     internal string? TargetCardKey => IsShowing ? _currentType switch
     {
         HudType.Music => "music",
-        HudType.DeviceBattery => "batterymanager",
+        HudType.DeviceBattery or HudType.Bluetooth => "batterymanager",
         _ => null
     } : null;
 
