@@ -17,7 +17,7 @@ public sealed class BatteryManagerPlugin : CardPluginBase, IConfigurablePlugin
     public override string Description => "Batería de periféricos Bluetooth y USB compatibles.";
     public override string CardKey => "batterymanager";
     public override string CardTitle => "Baterías";
-    public override string? CardIcon => "\uE850";
+    public override string? CardIcon => "\uEBAA";
     public override int CardOrder => 66;
     public override double CardHeight => 205;
     private const string SettingsFile = "batterymanager-settings.json";

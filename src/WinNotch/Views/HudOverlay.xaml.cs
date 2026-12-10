@@ -172,7 +172,7 @@ public partial class HudOverlay : UserControl
         capsLock.Changed += enabled => Dispatcher.BeginInvoke(() =>
         {
             if (!IsActive || !CapsLockFeedbackEnabled) return;
-            ShowState(HudType.CapsLock, "\uE8F8", "Mayúsculas", enabled ? "Activadas" : "Desactivadas");
+            ShowState(HudType.CapsLock, "\uE8D2", "Mayúsculas", enabled ? "Activadas" : "Desactivadas");
         });
         services.MicrophoneMuteChanged += muted => Dispatcher.BeginInvoke(() =>
         {
@@ -196,7 +196,7 @@ public partial class HudOverlay : UserControl
     internal void ShowDeviceBattery(string name, int level, bool critical, string status)
     {
         _currentType = HudType.DeviceBattery;
-        ShowFeedback("\uE850", name, critical ? $"Batería crítica · {level}%" : $"{status} · {level}%",
+        ShowFeedback("\uEBAA", name, critical ? $"Batería crítica · {level}%" : $"{status} · {level}%",
             critical ? System.Windows.Media.Brushes.IndianRed :
             status == "Batería baja" ? System.Windows.Media.Brushes.Goldenrod : null);
     }
@@ -227,7 +227,7 @@ public partial class HudOverlay : UserControl
             _currentType = HudType.None;
         LevelContent.Visibility = Visibility.Collapsed;
         FeedbackContent.Visibility = Visibility.Visible;
-        FeedbackIcon.Text = icon switch { "⇪" => "\uE8F8", "♫" => "\uE8D6", "▶" => "\uE768", "⏸" => "\uE769", _ => icon };
+        FeedbackIcon.Text = icon switch { "⇪" => "\uE8D2", "♫" => "\uE8D6", "▶" => "\uE768", "⏸" => "\uE769", _ => icon };
         if (accent is null)
             FeedbackIcon.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
         else
