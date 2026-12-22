@@ -28,8 +28,11 @@ public partial class HudOverlay : UserControl
     {
         HudType.Music => "music",
         HudType.DeviceBattery or HudType.Bluetooth => "batterymanager",
-        _ => null
+        _ => NoticeCardKey
     } : null;
+
+    /// <summary>Card a plugin notice (shown via ShowFeedback by reflection) opens on click. Cleared when the HUD collapses.</summary>
+    internal string? NoticeCardKey;
 
     internal bool ShowsMusic => IsShowing && _currentType == HudType.Music;
     internal bool ShowsInFullscreen => IsShowing && _currentType is HudType.Volume or HudType.CapsLock or HudType.Music or HudType.Microphone;
@@ -300,6 +303,7 @@ public partial class HudOverlay : UserControl
         Opacity = 1;
         Visibility = Visibility.Collapsed;
         _currentType = HudType.None;
+        NoticeCardKey = null;
         _shownCompact = null;
         HudDismissed?.Invoke();
     }

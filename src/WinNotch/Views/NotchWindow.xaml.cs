@@ -1704,6 +1704,7 @@ public partial class NotchWindow : Window
             {
                 var key = _clickedNoticeCard ?? HudOverlay.TargetCardKey ?? VerticalHudOverlay.TargetCardKey;
                 TabItem? target = key == "music" ? MusicCardTab :
+                    key == "calendar" ? CalendarCardTab :
                     key != null && _pluginCardTabs.TryGetValue(key, out var tab) ? tab : null;
                 if (target?.Visibility == Visibility.Visible)
                     CardTabs.SelectedItem = target;
