@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -18,6 +18,9 @@ public class CalendarService : IDisposable
     public event Action? EventsUpdated;
 
     public List<CalendarEvent> TodayEvents { get; private set; } = new();
+
+    /// <summary>False when classic Outlook couldn't be reached or started (the view then offers to start it).</summary>
+    public static bool OutlookAvailable { get; private set; } = true;
 
     private System.Windows.Threading.DispatcherTimer? _refreshTimer;
     private int _refreshing;
@@ -77,9 +80,10 @@ public class CalendarService : IDisposable
 
         try
         {
-            // Attach to a RUNNING Outlook instance only. CreateInstance would
-            // silently launch Outlook in the background on every refresh.
-            outlook = GetActiveOutlook();
+            // Attach to Outlook; if classic isn't running, start it (headless is fine,
+            // that's how WinNotch always got the events).
+            outlook = GetOrStartOutlook();
+            OutlookAvailable = outlook != null;
             if (outlook == null) return new List<CalendarEvent>();
 
             dynamic ol = outlook;
@@ -191,7 +195,8 @@ public class CalendarService : IDisposable
 
     private static List<CalendarEvent> FetchOutlookRange(DateTime from, DateTime to)
     {
-        object? outlook = GetOutlookForRead();
+        object? outlook = GetOrStartOutlook();
+        OutlookAvailable = outlook != null;
         if (outlook == null) return new List<CalendarEvent>();
 
         object? ns = null;
@@ -262,23 +267,67 @@ public class CalendarService : IDisposable
     }
 
     /// <summary>
-    /// Like <see cref="GetActiveOutlook"/>, but also attaches to an Outlook started by
-    /// automation (-Embedding), which doesn't register in the ROT. Never launches Outlook.
+    /// Running classic Outlook, or starts it through COM (no window, like automation does)
+    /// and returns it. Null if classic Outlook can't be started (e.g. only new Outlook installed).
     /// </summary>
-    private static object? GetOutlookForRead()
+    private static object? GetOrStartOutlook()
     {
         var active = GetActiveOutlook();
         if (active != null) return active;
         try
         {
-            if (System.Diagnostics.Process.GetProcessesByName("OUTLOOK").Length == 0) return null;
             var type = Type.GetTypeFromProgID("Outlook.Application");
-            return type == null ? null : Activator.CreateInstance(type);
+            if (type == null) return null;
+            var app = Activator.CreateInstance(type);
+            EnsureKeepAlive();
+            // A fresh instance needs a moment before the MAPI session answers.
+            if (app != null)
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    try { var ns = ((dynamic)app).GetNamespace("MAPI"); ReleaseCom(ns); break; }
+                    catch { Thread.Sleep(1000); }
+                }
+            }
+            return app;
         }
         catch
         {
             return null;
         }
+    }
+
+    private static int _keepAliveStarted;
+
+    /// <summary>
+    /// A headless (automation) Outlook quits as soon as the last COM client lets go. Hold one
+    /// reference on a dedicated STA thread for as long as WinNotch runs, so Outlook stays up.
+    /// </summary>
+    private static void EnsureKeepAlive()
+    {
+        if (Interlocked.Exchange(ref _keepAliveStarted, 1) != 0) return;
+        var t = new Thread(() =>
+        {
+            object? held = null;
+            try
+            {
+                var type = Type.GetTypeFromProgID("Outlook.Application");
+                if (type != null) held = Activator.CreateInstance(type);
+                Thread.Sleep(Timeout.Infinite);
+            }
+            catch { Interlocked.Exchange(ref _keepAliveStarted, 0); }
+            finally { GC.KeepAlive(held); }
+        })
+        { IsBackground = true, Name = "WinNotch.OutlookKeepAlive" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
+    /// <summary>Start Outlook now (user clicked the prompt) and reload.</summary>
+    public void StartOutlookAndRefresh()
+    {
+        OutlookAvailable = true;
+        RefreshEvents();
     }
 
     private static string? ExtractJoinUrl(dynamic item)
