@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Pipes;
+using WinNotch.Services;
 using System.Text.Json;
 
 namespace PersonalCards;
@@ -116,6 +117,14 @@ internal sealed class CodexConnection : ICodexConnection
 internal sealed record CodexChat(string Id, string Title, string? HostId, string Status = "")
 {
     public override string ToString() => Title;
+}
+
+// Compartido por todas las tarjetas de IA: si es false, el notch no se abre solo al llegar una respuesta.
+internal sealed record AgentPopupSettings(bool ShowReplyPopup = true)
+{
+    private const string FileName = "agent-popup-settings.json";
+    public static AgentPopupSettings Read() => LocalCards.Read<AgentPopupSettings>(FileName) ?? new();
+    public static void Write(bool show) => LocalCards.Write(FileName, new AgentPopupSettings(show));
 }
 
 internal sealed record CodexPreferences(bool KeepOpenWhileThinking = true, string? ChatId = null);

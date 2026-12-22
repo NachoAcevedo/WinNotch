@@ -360,6 +360,12 @@ public sealed class AgentCardPlugin : CardPluginBase
         }
         _lastSeenUtc = latest;
 
+        // Toggle "Mostrar ventana emergente con la respuesta" (menú ⋯ de la tarjeta).
+        if (!AgentPopupSettings.Read().ShowReplyPopup)
+        {
+            return;
+        }
+
         // Con VS Code al frente la respuesta ya está a la vista: no se abre el notch.
         if (IsVsCodeInFront())
         {
