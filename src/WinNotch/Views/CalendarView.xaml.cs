@@ -75,10 +75,11 @@ public partial class CalendarView : UserControl
 
     private static void OpenMeeting(string url)
     {
-        // Teams links go straight to the desktop app (no browser "open Teams?" page);
-        // fall back to the https link if the msteams: protocol isn't registered.
+        // Classic meetup-join links go straight to the desktop app (no browser "open Teams?" page);
+        // the short /meet/<id>?p=... links aren't understood by msteams:, so they open as https.
+        // Fall back to the https link if the msteams: protocol isn't registered.
         const string teamsWeb = "https://teams.microsoft.com/";
-        if (url.StartsWith(teamsWeb, StringComparison.OrdinalIgnoreCase))
+        if (url.StartsWith(teamsWeb + "l/meetup-join/", StringComparison.OrdinalIgnoreCase))
         {
             try
             {
