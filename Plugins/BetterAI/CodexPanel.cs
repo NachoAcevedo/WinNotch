@@ -23,6 +23,7 @@ internal sealed class CodexPanel : StackPanel
     // Todas las tarjetas de IA muestran solo los chats más recientes.
     private readonly int _chatLimit;
     private readonly ComboBox _chats = new() { MinWidth = 170, MaxWidth = 410, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly MenuItem _popup = new() { Header = "Mostrar ventana emergente con la respuesta", IsCheckable = true };
     private readonly MenuItem _refresh = new() { Header = "Actualizar chats" };
     private readonly MenuItem _keep = new() { Header = "Mantener abierto al responder", IsCheckable = true };
     private readonly Button _options = new() { Content = "⋯", ToolTip = "Opciones de IA", FontSize = 21, Width = 30, Padding = new Thickness(0), Margin = new Thickness(6, 0, 0, 0), BorderThickness = new Thickness(0), Background = System.Windows.Media.Brushes.Transparent };
@@ -107,7 +108,12 @@ internal sealed class CodexPanel : StackPanel
         options.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
         options.Resources[typeof(MenuItem)] = OptionsItemStyle();
         _options.ContextMenu = options;
-        options.Items.Add(_keep); options.Items.Add(_refresh);
+        options.Items.Add(_keep); options.Items.Add(_popup); options.Items.Add(_refresh);
+        _popup.Click += (_, _) =>
+        {
+            try { AgentPopupSettings.Write(_popup.IsChecked == true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _status.Text = "No pude guardar la preferencia: " + ex.Message; }
+        };
         var settingsItem = new MenuItem { Header = "Configurar modos…" };
         settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
         options.Items.Add(settingsItem);
@@ -120,7 +126,7 @@ internal sealed class CodexPanel : StackPanel
             options.Items.Add(item);
             modeItems[mode] = item;
         }
-        options.Opened += (_, _) => { var settings = AgentModeSettings.Read(); foreach (var pair in modeItems) pair.Value.Visibility = settings.Enabled(pair.Key) ? Visibility.Visible : Visibility.Collapsed; };
+        options.Opened += (_, _) => { _popup.IsChecked = AgentPopupSettings.Read().ShowReplyPopup; var settings = AgentModeSettings.Read(); foreach (var pair in modeItems) pair.Value.Visibility = settings.Enabled(pair.Key) ? Visibility.Visible : Visibility.Collapsed; };
         _options.Click += (_, _) => { AgentComposer.NotifyActivity(); options.IsOpen = true; };
         Children.Add(picker); Children.Add(_conversation); Children.Add(_photos);
         var row = new Grid { Margin = new Thickness(0, 8, 0, 0) };
@@ -143,7 +149,7 @@ internal sealed class CodexPanel : StackPanel
         inputBorder.Margin = new Thickness(0, 4, 0, 0);
         if (!_canReply) inputBorder.Visibility = Visibility.Collapsed;
         Children.Add(inputBorder); Children.Add(_status);
-        foreach (var control in new Control[] { _input, _conversation, _chats, _keep, _options })
+        foreach (var control in new Control[] { _input, _conversation, _chats, _keep, _popup, _options })
             control.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
         _input.Background = System.Windows.Media.Brushes.Transparent;
         // Isolate the editor from the host theme: focus belongs to the single outer border.

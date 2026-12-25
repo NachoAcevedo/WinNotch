@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -75,10 +75,11 @@ public partial class CalendarView : UserControl
 
     private static void OpenMeeting(string url)
     {
-        // Teams links go straight to the desktop app (no browser "open Teams?" page);
-        // fall back to the https link if the msteams: protocol isn't registered.
+        // Classic meetup-join links go straight to the desktop app (no browser "open Teams?" page);
+        // the short /meet/<id>?p=... links aren't understood by msteams:, so they open as https.
+        // Fall back to the https link if the msteams: protocol isn't registered.
         const string teamsWeb = "https://teams.microsoft.com/";
-        if (url.StartsWith(teamsWeb, StringComparison.OrdinalIgnoreCase))
+        if (url.StartsWith(teamsWeb + "l/meetup-join/", StringComparison.OrdinalIgnoreCase))
         {
             try
             {
@@ -348,11 +349,13 @@ public partial class CalendarView : UserControl
         TitleText.Text = $"{Cap(_selected.ToString("dddd", Es))} {_selected.Day} {Cap(_selected.ToString("MMM", Es).TrimEnd('.'))}";
 
         var events = EventsFor(_selected);
-        string count = events == null ? "…"
+        bool noOutlook = CalendarService.OutlookAvailable == false;
+        string count = noOutlook ? "Outlook no iniciado"
+            : events == null ? "…"
             : events.Count == 0 ? "Sin eventos"
             : events.Count == 1 ? "1 evento"
             : $"{events.Count} eventos";
-        CountText.Text = isToday && events != null ? count + " hoy" : count;
+        CountText.Text = isToday && events != null && !noOutlook ? count + " hoy" : count;
 
         TodayButton.Visibility = isToday ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -360,6 +363,24 @@ public partial class CalendarView : UserControl
     private void RenderEvents()
     {
         EventsPanel.Children.Clear();
+
+        if (CalendarService.OutlookAvailable == false)
+        {
+            var linkBrush = TryFindResource("TextMutedBrush") as SolidColorBrush
+                ?? new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88));
+            var link = new TextBlock
+            {
+                Text = "Outlook clásico no está abierto. Click acá para iniciarlo.",
+                Foreground = linkBrush,
+                FontSize = 12,
+                TextDecorations = TextDecorations.Underline,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            link.MouseLeftButtonUp += (_, _) => _calendarService?.StartOutlookAndRefresh();
+            EventsPanel.Children.Add(link);
+            return;
+        }
 
         var events = EventsFor(_selected);
         // No events: the header already says "Sin eventos (hoy)", so nothing is listed.
