@@ -16,5 +16,6 @@
 
   <ItemGroup>
     <Compile Remove="LyricsService.cs" />
+    <None Update="LICENSE.Skylight" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

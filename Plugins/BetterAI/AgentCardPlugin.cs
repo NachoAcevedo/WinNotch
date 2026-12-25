@@ -42,6 +42,7 @@ public sealed class AgentCardView : UserControl
     private readonly CodexPanel _vscodeCodex = new(new VsCodeAgentConnection(TranscriptAgent.Codex), agent: "Codex", cardMode: "VS Code", settingsFile: "vscode-codex-plugin-settings.json", canReply: false);
     private readonly AgentModeSettingsView _modeSettings = new() { Visibility = Visibility.Collapsed };
     private readonly ExternalAgentPanel _external = new();
+    private readonly AgentUsageView _usage = new();
     private readonly StackPanel _legacyHeader = new() { Orientation = Orientation.Horizontal };
     private bool _showingSettings;
     public AgentCardView()
@@ -72,6 +73,7 @@ public sealed class AgentCardView : UserControl
             _showingSettings = false;
             Refresh();
         };
+        panel.Children.Add(_usage);
         panel.Children.Add(_codex);
         panel.Children.Add(_vscodeClaude);
         panel.Children.Add(_vscodeCodex);
@@ -105,6 +107,10 @@ public sealed class AgentCardView : UserControl
         _vscodeClaude.Visibility = Show(vscodeClaude);
         _vscodeCodex.Visibility = Show(vscode && !vscodeClaude);
         _external.Visibility = Show(!panelMode);
+        _usage.Visibility = Show(true);
+        _usage.SetProvider(codex ? "Codex" : vscode
+            ? vscodeClaude ? "Claude" : AgentProviders.CodexVsCode
+            : selected == "Claude" ? AgentProviders.ClaudeDesktop : AgentProviders.Gemini);
         if (_showingSettings) return;
         if (preferences.Enabled(selected) && preferences.SelectedMode != selected)
         {

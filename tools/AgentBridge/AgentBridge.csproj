@@ -13,5 +13,6 @@
   <ItemGroup>
     <Compile Include="../../Plugins/BetterAI/AgentProviders.cs" Link="AgentProviders.cs" />
     <Compile Include="../../Plugins/BetterAI/AgentInbox.cs" Link="AgentInbox.cs" />
+    <Compile Include="../../Plugins/BetterAI/AgentUsage.cs" Link="AgentUsage.cs" />
   </ItemGroup>
 </Project>

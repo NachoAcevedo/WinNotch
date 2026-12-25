@@ -28,7 +28,7 @@ public partial class NotchWindow : Window
 
     public bool TryShowDeviceBattery(string name, int level, bool critical, string status)
     {
-        if (!IsVisible || FullscreenOnThisMonitor || HasActiveHud || _vm.NotchState != NotchState.Closed)
+        if (!IsVisible || FullscreenOnThisMonitor || _vm.NotchState != NotchState.Closed)
             return false;
 
         var hud = _dock == NotchDock.Top ? HudOverlay : VerticalHudOverlay;
@@ -36,21 +36,17 @@ public partial class NotchWindow : Window
         return true;
     }
 
-    // Bluetooth connection notice: waits for a HUD on screen to finish, dropped if the
-    // notch is open, hidden or under a fullscreen app.
-    private (string Name, int? Battery)? _pendingBluetooth;
-
-    private void TryShowPendingBluetooth()
+    public bool TryShowCalendarNotice(string icon, string title, string detail, TimeSpan duration)
     {
-        if (_pendingBluetooth is not { } device) return;
-        if (!IsVisible || FullscreenOnThisMonitor || _vm.NotchState != NotchState.Closed)
-        {
-            _pendingBluetooth = null;
-            return;
-        }
-        if (HasActiveHud) return;
-        _pendingBluetooth = null;
-        (_dock == NotchDock.Top ? HudOverlay : VerticalHudOverlay).ShowBluetooth(device.Name, device.Battery);
+        if (!IsVisible || FullscreenOnThisMonitor || _vm.NotchState != NotchState.Closed) return false;
+        (_dock == NotchDock.Top ? HudOverlay : VerticalHudOverlay).ShowCalendarNotice(icon, title, detail, duration);
+        return true;
+    }
+
+    private void ShowBluetoothNotice(string name, int? battery)
+    {
+        if (!IsVisible || FullscreenOnThisMonitor || _vm.NotchState != NotchState.Closed) return;
+        (_dock == NotchDock.Top ? HudOverlay : VerticalHudOverlay).ShowBluetooth(name, battery);
     }
 
     private void OnHudPresentationChanged() => Dispatcher.Invoke(() =>
@@ -73,7 +69,6 @@ public partial class NotchWindow : Window
             content.BeginAnimation(OpacityProperty, new DoubleAnimation(0, content.Opacity,
                 TimeSpan.FromMilliseconds(190)) { FillBehavior = FillBehavior.Stop });
         }
-        TryShowPendingBluetooth();
     });
 
     private void RefreshOverlayPresentation()
@@ -150,7 +145,7 @@ public partial class NotchWindow : Window
     private void ShowLyricLine()
     {
         bool on = _settings.ShowLyrics && _settings.ShowMusicControls;
-        bool hideText = on && (_services.MediaFeedback.IsTrackNoticePending || HudOverlay.ShowsMusic || VerticalHudOverlay.ShowsMusic);
+        bool hideText = on && (_services.MediaFeedback.IsTrackNoticePending || HudOverlay.HasMusicNotice || VerticalHudOverlay.HasMusicNotice);
         LiveActivity.SetLyricLine(on ? _services.Lyrics.CurrentLine : string.Empty,
             on && _services.Lyrics.IsLoading, hideText);
     }
@@ -683,9 +678,8 @@ public partial class NotchWindow : Window
         VerticalHudOverlay.HudDismissed += OnHudDismissed;
         _services.Bluetooth.DeviceConnected += (name, battery) => Dispatcher.BeginInvoke(() =>
         {
-            _pendingBluetooth = (name, battery);
-            TryShowPendingBluetooth();
-        });
+            ShowBluetoothNotice(name, battery);
+            });
         // Apply all persisted settings now that every component is bound —
         // without this, toggles like ShowMusicControls or ShowBattery only
         // take effect after the user touches a setting.

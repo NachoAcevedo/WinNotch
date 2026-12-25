@@ -316,49 +316,9 @@ public sealed class CalendarAccountsPlugin : PluginBase
     /// </summary>
     private void ShowEventAlert(CalendarEvent ev)
     {
-        var flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-        var showFeedback = typeof(HudOverlay).GetMethod("ShowFeedback", flags);
-        var timerField = typeof(HudOverlay).GetField("_dismissTimer", flags);
-        if (showFeedback == null || timerField == null)
-        {
-            Context?.Log("Calendario multicuenta: la versión de WinNotch no permite mostrar el aviso", PluginLogLevel.Warning);
-            return;
-        }
-
         string detail = $"Ahora · {ev.Start:HH:mm} – {ev.End:HH:mm}";
-        // Por reflexión los parámetros opcionales (ej. accent) no se completan solos:
-        // se pasa uno por parámetro, y los que sobran van en null (su valor por defecto).
-        var args = new object?[showFeedback.GetParameters().Length];
-        args[0] = CalendarGlyph;
-        args[1] = ev.Title;
-        args[2] = detail;
-        foreach (Window window in Application.Current.Windows)
-        {
-            foreach (var field in window.GetType().GetFields(flags))
-            {
-                if (field.FieldType != typeof(HudOverlay) || field.GetValue(window) is not HudOverlay hud || !hud.IsActive)
-                {
-                    continue;
-                }
-
-                showFeedback.Invoke(hud, args);
-                if (timerField.GetValue(hud) is DispatcherTimer timer)
-                {
-                    var original = timer.Interval;
-                    timer.Stop();
-                    timer.Interval = AlertDuration;
-                    timer.Start();
-
-                    // El timer es compartido con los demás avisos: se restaura al cerrarse este.
-                    void Restore()
-                    {
-                        timer.Interval = original;
-                        hud.HudDismissed -= Restore;
-                    }
-                    hud.HudDismissed += Restore;
-                }
-            }
-        }
+        foreach (var window in Application.Current.Windows.OfType<NotchWindow>())
+            window.TryShowCalendarNotice(CalendarGlyph, ev.Title, detail, AlertDuration);
         Context?.Log("Calendario multicuenta: aviso de evento '" + ev.Title + "' " + ev.Start.ToString("HH:mm"));
     }
 

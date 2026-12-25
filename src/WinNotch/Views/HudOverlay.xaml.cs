@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WinNotch.Services;
+using HudType = WinNotch.Services.NoticeKind;
 
 namespace WinNotch.Views;
 
@@ -15,6 +16,8 @@ public partial class HudOverlay : UserControl
     private DispatcherTimer? _dismissTimer;
     private HudType _currentType;
     private float _lastFraction;
+    private readonly NoticeQueue _notices = new();
+    internal bool HasMusicNotice => _notices.Contains(HudType.Music);
 
     /// <summary>When false, Show() is a no-op (prevents dual-instance conflicts).</summary>
     private bool _isActive = true;
@@ -28,6 +31,7 @@ public partial class HudOverlay : UserControl
     {
         HudType.Music => "music",
         HudType.DeviceBattery or HudType.Bluetooth => "batterymanager",
+        HudType.Calendar => "calendar",
         _ => null
     } : null;
 
@@ -42,8 +46,6 @@ public partial class HudOverlay : UserControl
     private static bool IsCompactType(HudType type) =>
         type is HudType.Volume or HudType.Brightness or HudType.Microphone or HudType.CapsLock;
 
-    private static readonly TimeSpan CompactDuration = TimeSpan.FromMilliseconds(1500);
-    private static readonly TimeSpan PopupDuration = TimeSpan.FromMilliseconds(3000);
     // Content waits for the shape to start growing, then fades in; fades out with the shrink.
     private static readonly TimeSpan FadeInDelay = TimeSpan.FromMilliseconds(90);
     private static readonly TimeSpan FadeIn = TimeSpan.FromMilliseconds(160);
@@ -56,7 +58,7 @@ public partial class HudOverlay : UserControl
     public bool VolumeHudEnabled
     {
         get => _volumeHudEnabled;
-        set { _volumeHudEnabled = value; if (!value && _currentType == HudType.Volume) Dismiss(); }
+        set { _volumeHudEnabled = value; if (!value) RemoveNotice(HudType.Volume); }
     }
 
     /// <summary>Reflects the ShowBrightnessHud setting.</summary>
@@ -64,21 +66,20 @@ public partial class HudOverlay : UserControl
     public bool BrightnessHudEnabled
     {
         get => _brightnessHudEnabled;
-        set { _brightnessHudEnabled = value; if (!value && _currentType == HudType.Brightness) Dismiss(); }
+        set { _brightnessHudEnabled = value; if (!value) RemoveNotice(HudType.Brightness); }
     }
 
-    private enum HudType { None, Volume, Brightness, CapsLock, Music, Microphone, DeviceBattery, Bluetooth }
     private bool _capsLockFeedbackEnabled = true;
     public bool CapsLockFeedbackEnabled
     {
         get => _capsLockFeedbackEnabled;
-        set { _capsLockFeedbackEnabled = value; if (!value && _currentType == HudType.CapsLock) Dismiss(); }
+        set { _capsLockFeedbackEnabled = value; if (!value) RemoveNotice(HudType.CapsLock); }
     }
     private bool _musicFeedbackEnabled = true;
     public bool MusicFeedbackEnabled
     {
         get => _musicFeedbackEnabled;
-        set { _musicFeedbackEnabled = value; if (!value && _currentType == HudType.Music) Dismiss(); }
+        set { _musicFeedbackEnabled = value; if (!value) RemoveNotice(HudType.Music); }
     }
 
     public event Action? HudShown;
@@ -125,37 +126,18 @@ public partial class HudOverlay : UserControl
     private void ShowVolume(float volume, bool muted)
     {
         if (!IsActive || !VolumeHudEnabled) return;
-        ShowLevelLayout(withTrack: true);
-        _currentType = HudType.Volume;
-
         string icon = muted ? "\uE74F" : volume switch
         {
-            < 0.01f => "\uE74F",
-            < 0.33f => "\uE992",
-            < 0.66f => "\uE993",
-            _ => "\uE767"
+            < 0.01f => "\uE74F", < 0.33f => "\uE992", < 0.66f => "\uE993", _ => "\uE767"
         };
-
-        HudIcon.Text = icon;
-        int percent = (int)(volume * 100);
-        HudPercent.Text = muted ? "Mute" : $"{percent}%";
-        UpdateSliderFill(muted ? 0 : volume);
-
-        Show();
+        Submit(new("volume", HudType.Volume, icon, "Volumen",
+            muted ? "Mute" : $"{(int)(volume * 100)}%", muted ? 0 : volume));
     }
 
     private void ShowBrightness(int brightness)
     {
         if (!IsActive || !BrightnessHudEnabled) return;
-        ShowLevelLayout(withTrack: true);
-        _currentType = HudType.Brightness;
-
-        HudIcon.Text = "\uE706";
-
-        HudPercent.Text = $"{brightness}%";
-        UpdateSliderFill(brightness / 100f);
-
-        Show();
+        Submit(new("brightness", HudType.Brightness, "\uE706", "Brillo", $"{brightness}%", brightness / 100f));
     }
 
     private void UpdateSliderFill(float fraction)
@@ -182,24 +164,24 @@ public partial class HudOverlay : UserControl
         music.Changed += (icon, title, detail) => Dispatcher.Invoke(() =>
         {
             if (!IsActive || !MusicFeedbackEnabled) return;
-            _currentType = HudType.Music;
-            ShowFeedback(icon, title, detail);
+            Submit(new("music", HudType.Music, icon, title, detail));
         });
     }
 
-    internal void ShowBluetooth(string name, int? battery)
-    {
-        _currentType = HudType.Bluetooth;
-        ShowFeedback("\uE702", name, battery is int level ? $"Conectado · {level}%" : "Conectado");
-    }
+    internal void ShowBluetooth(string name, int? battery) =>
+        Submit(new("bluetooth:" + name, HudType.Bluetooth, "\uE702", name,
+            battery is int level ? $"Conectado · {level}%" : "Conectado"));
 
-    internal void ShowDeviceBattery(string name, int level, bool critical, string status)
-    {
-        _currentType = HudType.DeviceBattery;
-        ShowFeedback("\uEBAA", name, critical ? $"Batería crítica · {level}%" : $"{status} · {level}%",
-            critical ? System.Windows.Media.Brushes.IndianRed :
-            status == "Batería baja" ? System.Windows.Media.Brushes.Goldenrod : null);
-    }
+    internal void ShowDeviceBattery(string name, int level, bool critical, string status) =>
+        Submit(new("battery:" + name, critical ? HudType.DeviceBattery : status switch
+            { "Conectado" => HudType.BatteryConnection, "Carga completa" => HudType.BatteryFull, _ => HudType.DeviceBattery }, "\uEBAA", name,
+            critical ? $"Batería crítica · {level}%" : $"{status} · {level}%",
+            Accent: critical ? System.Windows.Media.Brushes.IndianRed :
+                status == "Batería baja" ? System.Windows.Media.Brushes.Goldenrod : null,
+            Critical: critical));
+
+    public void ShowCalendarNotice(string icon, string title, string detail, TimeSpan duration) =>
+        Submit(new("calendar:" + title + detail, HudType.Calendar, icon, title, detail, Duration: duration));
 
     private void ShowLevelLayout(bool withTrack)
     {
@@ -209,32 +191,53 @@ public partial class HudOverlay : UserControl
         HudLabel.Visibility = withTrack ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>Compact on/off state (mic, caps lock): icon, label and the state word, no level.</summary>
-    private void ShowState(HudType type, string icon, string label, string state)
+    private void ShowState(HudType type, string icon, string label, string state) =>
+        Submit(new(type.ToString(), type, icon, label, state));
+
+    // Compatibility for plugins which still discover this method by reflection.
+    private void ShowFeedback(string icon, string title, string detail, System.Windows.Media.Brush? accent = null) =>
+        Submit(new("generic:" + title, HudType.Generic, icon, title, detail, Accent: accent));
+
+    private void Submit(NotchNotice notice)
     {
-        ShowLevelLayout(withTrack: false);
-        _currentType = type;
-        HudIcon.Text = icon;
-        HudLabel.Text = label;
-        HudPercent.Text = state;
-        Show();
+        if (!IsActive) return;
+        var previous = _notices.Current;
+        bool musicPending = HasMusicNotice;
+        _notices.Submit(notice, DateTimeOffset.UtcNow);
+        if (!ReferenceEquals(previous, _notices.Current)) RenderCurrent();
+        else if (musicPending != HasMusicNotice) HudShown?.Invoke();
     }
 
-    private void ShowFeedback(string icon, string title, string detail, System.Windows.Media.Brush? accent = null)
+    private void RemoveNotice(HudType kind)
     {
-        // Plugins call this by reflection without setting a type: anything here is a popup.
-        if (IsCompactType(_currentType))
-            _currentType = HudType.None;
-        LevelContent.Visibility = Visibility.Collapsed;
-        FeedbackContent.Visibility = Visibility.Visible;
-        FeedbackIcon.Text = icon switch { "⇪" => "\uE8D2", "♫" => "\uE8D6", "▶" => "\uE768", "⏸" => "\uE769", _ => icon };
-        if (accent is null)
-            FeedbackIcon.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+        _notices.Remove(kind, DateTimeOffset.UtcNow);
+        RenderCurrent();
+    }
+
+    private void RenderCurrent()
+    {
+        if (_notices.Current is not { } notice) { Dismiss(animate: true); return; }
+        _currentType = notice.Kind;
+        if (notice.Compact)
+        {
+            ShowLevelLayout(notice.Level.HasValue);
+            HudIcon.Text = notice.Icon;
+            HudLabel.Text = notice.Title;
+            HudPercent.Text = notice.Detail;
+            if (notice.Level is float level) UpdateSliderFill(level);
+        }
         else
-            FeedbackIcon.Foreground = accent;
-        FeedbackTitle.Text = title;
-        FeedbackDetail.Text = detail;
-        FeedbackDetail.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
+        {
+            LevelContent.Visibility = Visibility.Collapsed;
+            FeedbackContent.Visibility = Visibility.Visible;
+            FeedbackIcon.Text = notice.Icon switch
+                { "⇪" => "\uE8D2", "♫" => "\uE8D6", "▶" => "\uE768", "⏸" => "\uE769", _ => notice.Icon };
+            if (notice.Accent == null) FeedbackIcon.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+            else FeedbackIcon.Foreground = notice.Accent;
+            FeedbackTitle.Text = notice.Title;
+            FeedbackDetail.Text = notice.Detail;
+            FeedbackDetail.Visibility = string.IsNullOrWhiteSpace(notice.Detail) ? Visibility.Collapsed : Visibility.Visible;
+        }
         Show();
     }
 
@@ -263,12 +266,13 @@ public partial class HudOverlay : UserControl
             _dismissTimer.Tick += (_, _) =>
             {
                 _dismissTimer!.Stop();
-                Dismiss(animate: true);
+                _notices.Advance(DateTimeOffset.UtcNow);
+                RenderCurrent();
             };
         }
         _dismissTimer.Stop();
-        // Set before Start: plugins that stretch an alert set Interval after calling ShowFeedback.
-        _dismissTimer.Interval = compact ? CompactDuration : PopupDuration;
+        _dismissTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1,
+            (_notices.Deadline - DateTimeOffset.UtcNow).TotalMilliseconds));
         _dismissTimer.Start();
     }
 
@@ -279,6 +283,7 @@ public partial class HudOverlay : UserControl
     /// </summary>
     public void Dismiss(bool animate)
     {
+        _notices.Clear();
         _dismissTimer?.Stop();
         if (Visibility != Visibility.Visible) return;
         if (!animate)
@@ -320,8 +325,8 @@ public partial class HudOverlay : UserControl
                 break;
         }
 
-        // Reset dismiss timer
-        Show();
+        if (_notices.Current is { } current)
+            Submit(current);
     }
 }
 

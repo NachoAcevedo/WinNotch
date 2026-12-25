@@ -15,7 +15,7 @@ namespace PersonalCards;
 /// - Aviso de media: al cambiar de canción o darle play se muestra la portada en lugar del
 ///   ícono. En pausa (y en el resto de los avisos, como Caps Lock) queda el ícono de WinNotch.
 /// </summary>
-[WinNotchPlugin("personal.media", "Media", "1.1.3", "Nacho_114")]
+[WinNotchPlugin("personal.media", "Media", "1.1.4", "Nacho_114")]
 public sealed class MediaPlugin : PluginBase
 {
     // Íconos que HudOverlay pone en FeedbackIcon: siguiente canción (♫) y play (▶).
@@ -33,7 +33,7 @@ public sealed class MediaPlugin : PluginBase
 
     public override string Id => "personal.media";
     public override string Name => "Media";
-    public override string Version => "1.1.3";
+    public override string Version => "1.1.4";
     public override string Author => "Nacho_114";
     public override string Description => "Controles multimedia y avisos con portada, título y artista.";
 
@@ -99,6 +99,8 @@ public sealed class MediaPlugin : PluginBase
         if (typeof(NotchWindow).GetField("MusicPlayer", Flags)?.GetValue(window) is FrameworkElement player
             && (player.FindName("AlbumArtGrid") ?? player.FindName("AlbumArtImage")) is FrameworkElement cover)
         {
+            var motion = new MediaMotion(player, media);
+            _undo.Add(motion.Dispose);
             _undo.Add(MediaAppLauncher.Bind(cover, mediaService, message => Context?.Log(message, PluginLogLevel.Warning)));
             Context?.Log("Media: portada vinculada a la app multimedia activa", PluginLogLevel.Info);
         }
