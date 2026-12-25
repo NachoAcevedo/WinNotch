@@ -126,6 +126,8 @@ internal sealed class CodexPanel : StackPanel
             options.Items.Add(item);
             modeItems[mode] = item;
         }
+        AgentUsageView.AddToMenu(options, _mode == "VS Code"
+            ? _agent == "Claude Code" ? "Claude" : AgentProviders.CodexVsCode : "Codex");
         options.Opened += (_, _) => { _popup.IsChecked = AgentPopupSettings.Read().ShowReplyPopup; var settings = AgentModeSettings.Read(); foreach (var pair in modeItems) pair.Value.Visibility = settings.Enabled(pair.Key) ? Visibility.Visible : Visibility.Collapsed; };
         _options.Click += (_, _) => { AgentComposer.NotifyActivity(); options.IsOpen = true; };
         Children.Add(picker); Children.Add(_conversation); Children.Add(_photos);
@@ -263,7 +265,7 @@ internal sealed class CodexPanel : StackPanel
         </Style>
         """);
 
-    private static Style OptionsItemStyle() => (Style)System.Windows.Markup.XamlReader.Parse("""
+    internal static Style OptionsItemStyle() => (Style)System.Windows.Markup.XamlReader.Parse("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MenuItem">
           <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
           <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/>

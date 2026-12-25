@@ -23,6 +23,15 @@ internal sealed class AgentUsageView : StackPanel
         _timer.Tick += async (_, _) => await RefreshAsync();
     }
 
+    public static AgentUsageView AddToMenu(ContextMenu menu, string provider)
+    {
+        var usage = new AgentUsageView { MinWidth = 280, MaxWidth = 340, Margin = new Thickness(0, 2, 0, 3) };
+        usage.SetProvider(provider);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = usage, Focusable = false, IsHitTestVisible = false, StaysOpenOnClick = true });
+        return usage;
+    }
+
     public void SetProvider(string provider)
     {
         if (_provider == provider && Children.Count > 0) return;

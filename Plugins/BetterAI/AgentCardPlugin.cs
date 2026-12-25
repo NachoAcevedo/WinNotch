@@ -42,7 +42,7 @@ public sealed class AgentCardView : UserControl
     private readonly CodexPanel _vscodeCodex = new(new VsCodeAgentConnection(TranscriptAgent.Codex), agent: "Codex", cardMode: "VS Code", settingsFile: "vscode-codex-plugin-settings.json", canReply: false);
     private readonly AgentModeSettingsView _modeSettings = new() { Visibility = Visibility.Collapsed };
     private readonly ExternalAgentPanel _external = new();
-    private readonly AgentUsageView _usage = new();
+    private readonly AgentUsageView _usage;
     private readonly StackPanel _legacyHeader = new() { Orientation = Orientation.Horizontal };
     private bool _showingSettings;
     public AgentCardView()
@@ -60,8 +60,17 @@ public sealed class AgentCardView : UserControl
             agentPanel.SettingsRequested += ShowModeSettings;
         }
         _legacyHeader.Children.Add(_provider);
-        var configure = new Button { Content = "⋯", ToolTip = "Configurar modos", Margin = new Thickness(8, 0, 0, 7), Padding = new Thickness(6, 0, 6, 0) };
-        configure.Click += (_, _) => ShowModeSettings();
+        var configure = new Button { Content = "⋯", ToolTip = "Opciones de IA", Margin = new Thickness(8, 0, 0, 7), Padding = new Thickness(6, 0, 6, 0) };
+        var options = new ContextMenu { PlacementTarget = configure };
+        options.SetResourceReference(Control.BackgroundProperty, "SurfaceRaisedBrush");
+        options.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+        options.Resources[typeof(MenuItem)] = CodexPanel.OptionsItemStyle();
+        var modes = new MenuItem { Header = "Configurar modos…" };
+        modes.Click += (_, _) => ShowModeSettings();
+        options.Items.Add(modes);
+        _usage = AgentUsageView.AddToMenu(options, AgentProviders.ClaudeDesktop);
+        configure.ContextMenu = options;
+        configure.Click += (_, _) => { AgentComposer.NotifyActivity(); options.IsOpen = true; };
         _legacyHeader.Children.Add(configure);
         panel.Children.Add(_legacyHeader);
         panel.Children.Add(_modeSettings);
@@ -73,7 +82,6 @@ public sealed class AgentCardView : UserControl
             _showingSettings = false;
             Refresh();
         };
-        panel.Children.Add(_usage);
         panel.Children.Add(_codex);
         panel.Children.Add(_vscodeClaude);
         panel.Children.Add(_vscodeCodex);
@@ -107,7 +115,6 @@ public sealed class AgentCardView : UserControl
         _vscodeClaude.Visibility = Show(vscodeClaude);
         _vscodeCodex.Visibility = Show(vscode && !vscodeClaude);
         _external.Visibility = Show(!panelMode);
-        _usage.Visibility = Show(true);
         _usage.SetProvider(codex ? "Codex" : vscode
             ? vscodeClaude ? "Claude" : AgentProviders.CodexVsCode
             : selected == "Claude" ? AgentProviders.ClaudeDesktop : AgentProviders.Gemini);
