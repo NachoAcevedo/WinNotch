@@ -62,7 +62,6 @@ public sealed class NotchServices : IDisposable
         CommunicationsMicrophone.Initialize();
         Brightness.Initialize();
         Battery.Initialize();
-        Calendar.Initialize();
         Webcam.SetTargetFps(settings.WebcamFps);
         Fullscreen.Start();
         Bluetooth.Start();
@@ -99,6 +98,7 @@ public sealed class NotchServices : IDisposable
 
     public void ApplyFeedbackSettings(AppSettings settings)
     {
+        Calendar.SetVisible(settings.ShowCalendar);
         if (settings.ShowCapsLockFeedback) CapsLock.Start(); else CapsLock.Stop();
         MediaFeedback.SetEnabled(settings.ShowMusicFeedback);
         Lyrics.SetEnabled(settings.ShowMusicControls && settings.ShowLyrics);

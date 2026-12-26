@@ -45,6 +45,8 @@ public sealed class CalendarAccountsPlugin : PluginBase
     private List<CalendarEvent> _upcoming = new();
     private readonly HashSet<string> _alerted = new();
     private DispatcherTimer? _alertTimer;
+    private DispatcherTimer? _outlookRetry;
+    private int _activityVersion;
 
     private readonly object _settingsLock = new();
     private CalendarAccountsSettings _settings = LocalCards.Read<CalendarAccountsSettings>(SettingsFile) ?? new CalendarAccountsSettings();
@@ -71,6 +73,7 @@ public sealed class CalendarAccountsPlugin : PluginBase
     public override async Task OnEnableAsync()
     {
         await base.OnEnableAsync();
+        if (_calendar != null) return;
 
         _calendar = Context?.CalendarService;
         if (_calendar == null)
@@ -90,38 +93,54 @@ public sealed class CalendarAccountsPlugin : PluginBase
         }
 
         _calendar.EventsUpdated += OnBuiltInEventsUpdated;
+        _calendar.EnabledChanged += OnCalendarEnabledChanged;
         Application.Current.Dispatcher.Invoke(() =>
         {
             InstallSettingsUi();
             _alertTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15.0) };
             _alertTimer.Tick += (_, _) => CheckEventAlerts();
-            _alertTimer.Start();
+            _calendar.Initialize();
         });
-        Refresh();
     }
 
     public override Task OnDisableAsync()
     {
+        Interlocked.Increment(ref _activityVersion);
         _alertTimer?.Stop();
-        if (_calendar != null)
+        _outlookRetry?.Stop();
+        OutlookKeeper.Stop();
+        var calendar = _calendar;
+        _calendar = null;
+        if (calendar != null)
         {
-            _calendar.EventsUpdated -= OnBuiltInEventsUpdated;
-            _calendar.RefreshEvents();
-            _calendar = null;
+            calendar.EventsUpdated -= OnBuiltInEventsUpdated;
+            calendar.EnabledChanged -= OnCalendarEnabledChanged;
+            calendar.Stop();
         }
+        lock (_upcomingLock) _upcoming.Clear();
         return base.OnDisableAsync();
     }
 
-    public override Task ShutdownAsync()
+    public override async Task ShutdownAsync()
     {
-        _alertTimer?.Stop();
-        OutlookKeeper.Stop();
-        if (_calendar != null)
+        await OnDisableAsync();
+        await base.ShutdownAsync();
+    }
+
+    private bool CanRead(int version) => version == Volatile.Read(ref _activityVersion) && _calendar?.IsEnabled == true;
+    private void CheckActive(int version) { if (!CanRead(version)) throw new OperationCanceledException(); }
+
+    private void OnCalendarEnabledChanged()
+    {
+        Interlocked.Increment(ref _activityVersion);
+        _outlookRetry?.Stop();
+        if (_calendar?.IsEnabled == true) _alertTimer?.Start();
+        else
         {
-            _calendar.EventsUpdated -= OnBuiltInEventsUpdated;
-            _calendar = null;
+            _alertTimer?.Stop();
+            OutlookKeeper.Stop();
+            lock (_upcomingLock) _upcoming.Clear();
         }
-        return base.ShutdownAsync();
     }
 
     private void OnBuiltInEventsUpdated()
@@ -136,6 +155,8 @@ public sealed class CalendarAccountsPlugin : PluginBase
 
     private void Refresh()
     {
+        int version = Volatile.Read(ref _activityVersion);
+        if (!CanRead(version)) return;
         if (Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0)
         {
             return;
@@ -145,13 +166,16 @@ public sealed class CalendarAccountsPlugin : PluginBase
         {
             try
             {
+                CheckActive(version);
                 _accountColors = Application.Current.Dispatcher.Invoke(BuildAccountColors);
-                var events = FetchAllAccounts();
+                CheckActive(version);
+                var events = FetchAllAccounts(version);
                 if (events == null)
                 {
                     Context?.Log("Calendario multicuenta: Outlook no está abierto", PluginLogLevel.Warning);
                     Application.Current.Dispatcher.BeginInvoke(() =>
                     {
+                        if (!CanRead(version)) return;
                         // Una vez por sesión de WinNotch se abre solo; después queda el botón.
                         bool autoOpen = !_autoOpened;
                         _autoOpened = true;
@@ -160,9 +184,10 @@ public sealed class CalendarAccountsPlugin : PluginBase
                     });
                     return;
                 }
-                Publish(events);
+                Publish(events, version);
                 Context?.Log("Calendario multicuenta: " + events.Count + " eventos publicados");
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 Context?.Log("Calendario multicuenta: " + ex.Message, PluginLogLevel.Error);
@@ -170,6 +195,8 @@ public sealed class CalendarAccountsPlugin : PluginBase
             finally
             {
                 Interlocked.Exchange(ref _refreshing, 0);
+                if (version != Volatile.Read(ref _activityVersion))
+                    Application.Current.Dispatcher.BeginInvoke(() => { if (_calendar?.IsEnabled == true) Refresh(); });
             }
         });
         thread.IsBackground = true;
@@ -178,24 +205,16 @@ public sealed class CalendarAccountsPlugin : PluginBase
         thread.Start();
     }
 
-    private void Publish(List<CalendarEvent> events)
+    private void Publish(List<CalendarEvent> events, int version)
     {
-        var calendar = _calendar;
-        if (calendar == null)
+        Application.Current.Dispatcher.BeginInvoke(() =>
         {
-            return;
-        }
-
-        _todayEventsProp!.SetValue(calendar, events);
-        _publishing = true;
-        try
-        {
-            (_eventsUpdatedField!.GetValue(calendar) as Action)?.Invoke();
-        }
-        finally
-        {
-            _publishing = false;
-        }
+            if (!CanRead(version) || _calendar == null) return;
+            _todayEventsProp!.SetValue(_calendar, events);
+            _publishing = true;
+            try { (_eventsUpdatedField!.GetValue(_calendar) as Action)?.Invoke(); }
+            finally { _publishing = false; }
+        });
     }
 
     /// <summary>
@@ -203,8 +222,9 @@ public sealed class CalendarAccountsPlugin : PluginBase
     /// máximo 5), pero recorriendo el calendario de cada store de Outlook.
     /// Devuelve null si Outlook no está abierto, para no pisar la lista integrada.
     /// </summary>
-    private List<CalendarEvent>? FetchAllAccounts()
+    private List<CalendarEvent>? FetchAllAccounts(int version)
     {
+        CheckActive(version);
         var outlook = GetActiveOutlook();
         if (outlook == null)
         {
@@ -235,6 +255,7 @@ public sealed class CalendarAccountsPlugin : PluginBase
 
             for (int i = 1; i <= count; i++)
             {
+                CheckActive(version);
                 dynamic? store = null;
                 try
                 {
@@ -246,7 +267,7 @@ public sealed class CalendarAccountsPlugin : PluginBase
                         continue;
                     }
                     string color = _accountColors[(i - 1) % _accountColors.Length];
-                    all.AddRange(FetchStore(store, filter, color));
+                    all.AddRange(FetchStore(store, filter, color, version));
                 }
                 catch (Exception ex)
                 {
@@ -290,6 +311,7 @@ public sealed class CalendarAccountsPlugin : PluginBase
     /// <summary>Muestra el aviso de los eventos que acaban de empezar (una sola vez por evento).</summary>
     private void CheckEventAlerts()
     {
+        if (_calendar?.IsEnabled != true) return;
         DateTime now = DateTime.Now;
         List<CalendarEvent> starting;
         lock (_upcomingLock)
@@ -514,7 +536,7 @@ public sealed class CalendarAccountsPlugin : PluginBase
         return match.Success ? match.Value.TrimEnd('.', ',', ';', '>') : null;
     }
 
-    private static List<CalendarEvent> FetchStore(dynamic store, string filter, string color)
+    private List<CalendarEvent> FetchStore(dynamic store, string filter, string color, int version)
     {
         dynamic? folder = null;
         dynamic? items = null;
@@ -530,6 +552,7 @@ public sealed class CalendarAccountsPlugin : PluginBase
 
             foreach (dynamic item in restricted)
             {
+                CheckActive(version);
                 try
                 {
                     list.Add(new CalendarEvent
@@ -584,6 +607,7 @@ public sealed class CalendarAccountsPlugin : PluginBase
     /// </summary>
     private void ShowOutlookClosed(bool opening)
     {
+        if (_calendar?.IsEnabled != true) return;
         foreach (var window in Application.Current.Windows.OfType<NotchWindow>())
         {
             if (typeof(NotchWindow).GetField("CalendarPanel_View", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(window) is not CalendarView view
@@ -618,19 +642,26 @@ public sealed class CalendarAccountsPlugin : PluginBase
     /// <summary>Abre Outlook clásico en la bandeja (sin ventana) y actualiza el calendario cuando ya responde.</summary>
     private void OpenOutlookInTray()
     {
+        int version = Volatile.Read(ref _activityVersion);
+        if (!CanRead(version)) return;
         OutlookKeeper.Start(msg => Context?.Log("Calendario multicuenta: " + msg));
-
-        // Outlook tarda en arrancar: se reintenta hasta que responda (máximo ~1 minuto).
-        var retry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8.0) };
+        _outlookRetry?.Stop();
+        var retry = _outlookRetry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8.0) };
         int attempts = 0;
         retry.Tick += (_, _) =>
         {
+            if (!CanRead(version)) { retry.Stop(); return; }
             attempts++;
-            if (GetActiveOutlook() != null || attempts >= 8)
+            object? active = GetActiveOutlook();
+            try
             {
-                retry.Stop();
-                _calendar?.RefreshEvents();
+                if (active != null || attempts >= 8)
+                {
+                    retry.Stop();
+                    _calendar?.RefreshEvents();
+                }
             }
+            finally { ReleaseCom(active); }
         };
         retry.Start();
     }

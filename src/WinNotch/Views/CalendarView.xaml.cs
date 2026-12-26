@@ -65,7 +65,7 @@ public partial class CalendarView : UserControl
         // without waiting for the 5-minute Outlook refresh.
         _expiryTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _expiryTimer.Tick += (_, _) => UpdateEventsList();
-        _expiryTimer.Start();
+        if (calendarService.IsEnabled) _expiryTimer.Start();
     }
 
     // Rounded camera body plus lens, on the same 16x16 grid as the transport icons.
@@ -252,6 +252,7 @@ public partial class CalendarView : UserControl
 
     private void OnEventsUpdated()
     {
+        if (_calendarService?.IsEnabled == true) _expiryTimer?.Start(); else _expiryTimer?.Stop();
         // Outlook refreshed: drop cached months and re-read the ones on screen.
         var keep = new HashSet<DateTime> { _viewMonth, FirstOfMonth(_selected) };
         foreach (var key in _monthCache.Keys.Where(k => !keep.Contains(k)).ToList())
@@ -264,7 +265,7 @@ public partial class CalendarView : UserControl
 
     private async void EnsureMonthLoaded(DateTime month, bool force = false)
     {
-        if (_calendarService == null || _loading.Contains(month)) return;
+        if (_calendarService?.IsEnabled != true || _loading.Contains(month)) return;
         if (!force && _monthCache.ContainsKey(month)) return;
 
         _loading.Add(month);
@@ -350,12 +351,12 @@ public partial class CalendarView : UserControl
 
         var events = EventsFor(_selected);
         bool noOutlook = CalendarService.OutlookAvailable == false;
-        string count = noOutlook ? "Outlook no iniciado"
+        string count = _calendarService?.IsEnabled != true ? "Desactivado" : noOutlook ? "Outlook no iniciado"
             : events == null ? "…"
             : events.Count == 0 ? "Sin eventos"
             : events.Count == 1 ? "1 evento"
             : $"{events.Count} eventos";
-        CountText.Text = isToday && events != null && !noOutlook ? count + " hoy" : count;
+        CountText.Text = isToday && events != null && !noOutlook && _calendarService?.IsEnabled == true ? count + " hoy" : count;
 
         TodayButton.Visibility = isToday ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -363,6 +364,7 @@ public partial class CalendarView : UserControl
     private void RenderEvents()
     {
         EventsPanel.Children.Clear();
+        if (_calendarService?.IsEnabled != true) return;
 
         if (CalendarService.OutlookAvailable == false)
         {

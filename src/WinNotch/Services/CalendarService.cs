@@ -25,42 +25,71 @@ public class CalendarService : IDisposable
     private System.Windows.Threading.DispatcherTimer? _refreshTimer;
     private int _refreshing;
 
-    public void Initialize()
-    {
-        RefreshEvents();
+    private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+    private bool _requested, _visible = true, _disposed;
+    private volatile bool _enabled;
+    private CancellationTokenSource? _lifetime;
+    public bool IsEnabled => _enabled;
+    public event Action? EnabledChanged;
 
-        // Refresh every 5 minutes
-        _refreshTimer = new System.Windows.Threading.DispatcherTimer
+    // The calendar addon owns activation; merely constructing the host never contacts Outlook.
+    public void Initialize() { _requested = true; UpdateEnabled(); }
+    public void Stop() { _requested = false; UpdateEnabled(); }
+    public void SetVisible(bool visible) { _visible = visible; UpdateEnabled(); }
+
+    private void UpdateEnabled()
+    {
+        bool enabled = _requested && _visible && !_disposed;
+        if (enabled == _enabled) return;
+        _enabled = enabled;
+        _lifetime?.Cancel();
+        _lifetime = enabled ? new CancellationTokenSource() : null;
+        _refreshTimer?.Stop();
+        if (enabled)
         {
-            Interval = TimeSpan.FromMinutes(5)
-        };
-        _refreshTimer.Tick += (_, _) => RefreshEvents();
-        _refreshTimer.Start();
+            if (_refreshTimer == null)
+            {
+                _refreshTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+                _refreshTimer.Tick += (_, _) => RefreshEvents();
+            }
+            _refreshTimer.Start();
+        }
+        EnabledChanged?.Invoke();
+        if (enabled) RefreshEvents();
+        else
+        {
+            TodayEvents = new();
+            EventsUpdated?.Invoke();
+        }
     }
 
     public void RefreshEvents()
     {
-        // COM interop can take seconds — never block the UI thread, never overlap.
-        if (Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0) return;
-
-        // Outlook COM prefers an STA apartment; thread-pool threads are MTA.
+        var lifetime = _lifetime;
+        if (!IsEnabled || lifetime == null || lifetime.IsCancellationRequested ||
+            Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0) return;
+        var token = lifetime.Token;
         var thread = new Thread(() =>
         {
             try
             {
-                var events = FetchOutlookEvents();
-                TodayEvents = events;
-                EventsUpdated?.Invoke();
+                var events = FetchOutlookEvents(token);
+                _dispatcher.BeginInvoke(() =>
+                {
+                    if (!IsEnabled || token.IsCancellationRequested) return;
+                    TodayEvents = events;
+                    EventsUpdated?.Invoke();
+                });
             }
+            catch (OperationCanceledException) { }
             finally
             {
                 Interlocked.Exchange(ref _refreshing, 0);
+                // A rapid off/on must not wait five minutes for the old STA read to finish.
+                if (token.IsCancellationRequested)
+                    _dispatcher.BeginInvoke(() => { if (IsEnabled) RefreshEvents(); });
             }
-        })
-        {
-            IsBackground = true,
-            Name = "WinNotch.CalendarRefresh"
-        };
+        }) { IsBackground = true, Name = "WinNotch.CalendarRefresh" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }
@@ -72,7 +101,7 @@ public class CalendarService : IDisposable
         @"https://(?:teams\.microsoft\.com/(?:l/meetup-join|meet)/|teams\.live\.com/meet/|[\w.-]*zoom\.us/(?:j|my|w)/|meet\.google\.com/|[\w.-]*webex\.com/(?:meet|join|[\w.-]+/j\.php))[^\s<>""')\]]+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static List<CalendarEvent> FetchOutlookEvents()
+    private List<CalendarEvent> FetchOutlookEvents(CancellationToken token)
     {
         object? outlook = null;
         object? ns = null;
@@ -82,11 +111,12 @@ public class CalendarService : IDisposable
         {
             // Attach to Outlook; if classic isn't running, start it (headless is fine,
             // that's how WinNotch always got the events).
-            outlook = GetOrStartOutlook();
+            outlook = GetOrStartOutlook(token);
             OutlookAvailable = outlook != null;
             if (outlook == null) return new List<CalendarEvent>();
 
             dynamic ol = outlook;
+            token.ThrowIfCancellationRequested();
             ns = ol.GetNamespace("MAPI");
             dynamic dns = ns!;
             stores = dns.Stores;
@@ -95,7 +125,8 @@ public class CalendarService : IDisposable
             // Every account configured in Outlook, not just the default one.
             foreach (dynamic store in (dynamic)stores!)
             {
-                try { events.AddRange(FetchStoreEvents(store)); }
+                token.ThrowIfCancellationRequested();
+                try { events.AddRange(FetchStoreEvents(store, token)); }
                 catch { }
                 finally { ReleaseCom(store); }
             }
@@ -117,7 +148,7 @@ public class CalendarService : IDisposable
         }
     }
 
-    private static List<CalendarEvent> FetchStoreEvents(dynamic store)
+    private static List<CalendarEvent> FetchStoreEvents(dynamic store, CancellationToken token)
     {
         object? calFolder = null;
         object? items = null;
@@ -144,6 +175,7 @@ public class CalendarService : IDisposable
 
             foreach (dynamic item in (dynamic)restricted!)
             {
+                token.ThrowIfCancellationRequested();
                 try
                 {
                     events.Add(new CalendarEvent
@@ -176,10 +208,14 @@ public class CalendarService : IDisposable
     /// </summary>
     public Task<List<CalendarEvent>> FetchRangeAsync(DateTime from, DateTime to)
     {
+        var lifetime = _lifetime;
+        if (!IsEnabled || lifetime == null || lifetime.IsCancellationRequested)
+            return Task.FromResult(new List<CalendarEvent>());
+        var token = lifetime.Token;
         var tcs = new TaskCompletionSource<List<CalendarEvent>>();
         var thread = new Thread(() =>
         {
-            try { tcs.SetResult(FetchOutlookRange(from, to)); }
+            try { var events = FetchOutlookRange(from, to, token); tcs.SetResult(token.IsCancellationRequested ? new() : events); }
             catch { tcs.SetResult(new List<CalendarEvent>()); }
         })
         {
@@ -193,9 +229,9 @@ public class CalendarService : IDisposable
 
     private const int MaxRangeEventsPerStore = 400;
 
-    private static List<CalendarEvent> FetchOutlookRange(DateTime from, DateTime to)
+    private List<CalendarEvent> FetchOutlookRange(DateTime from, DateTime to, CancellationToken token)
     {
-        object? outlook = GetOrStartOutlook();
+        object? outlook = GetOrStartOutlook(token);
         OutlookAvailable = outlook != null;
         if (outlook == null) return new List<CalendarEvent>();
 
@@ -204,12 +240,14 @@ public class CalendarService : IDisposable
         var events = new List<CalendarEvent>();
         try
         {
+            token.ThrowIfCancellationRequested();
             ns = ((dynamic)outlook).GetNamespace("MAPI");
             stores = ((dynamic)ns!).Stores;
             string filter = $"[Start] < '{to:g}' AND [End] > '{from:g}'";
 
             foreach (dynamic store in (dynamic)stores!)
             {
+                token.ThrowIfCancellationRequested();
                 object? calFolder = null, items = null, restricted = null;
                 try
                 {
@@ -223,6 +261,7 @@ public class CalendarService : IDisposable
                     int count = 0;
                     foreach (dynamic item in (dynamic)restricted!)
                     {
+                        token.ThrowIfCancellationRequested();
                         try
                         {
                             events.Add(new CalendarEvent
@@ -270,62 +309,70 @@ public class CalendarService : IDisposable
     /// Running classic Outlook, or starts it through COM (no window, like automation does)
     /// and returns it. Null if classic Outlook can't be started (e.g. only new Outlook installed).
     /// </summary>
-    private static object? GetOrStartOutlook()
+    private object? GetOrStartOutlook(CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var active = GetActiveOutlook();
         if (active != null) return active;
+        object? app = null;
         try
         {
+            token.ThrowIfCancellationRequested();
             var type = Type.GetTypeFromProgID("Outlook.Application");
             if (type == null) return null;
-            var app = Activator.CreateInstance(type);
-            EnsureKeepAlive();
-            // A fresh instance needs a moment before the MAPI session answers.
+            app = Activator.CreateInstance(type);
+            if (token.IsCancellationRequested) { ReleaseCom(app); return null; }
+            EnsureKeepAlive(token);
             if (app != null)
-            {
                 for (int i = 0; i < 10; i++)
                 {
+                    if (token.IsCancellationRequested) { ReleaseCom(app); return null; }
                     try { var ns = ((dynamic)app).GetNamespace("MAPI"); ReleaseCom(ns); break; }
-                    catch { Thread.Sleep(1000); }
+                    catch { if (token.WaitHandle.WaitOne(1000)) { ReleaseCom(app); return null; } }
                 }
-            }
             return app;
         }
-        catch
-        {
-            return null;
-        }
+        catch { ReleaseCom(app); return null; }
     }
 
-    private static int _keepAliveStarted;
+    private readonly object _keeperGate = new();
+    private CancellationToken _keeperToken;
+    private bool _keeperStarted;
 
-    /// <summary>
-    /// A headless (automation) Outlook quits as soon as the last COM client lets go. Hold one
-    /// reference on a dedicated STA thread for as long as WinNotch runs, so Outlook stays up.
-    /// </summary>
-    private static void EnsureKeepAlive()
+    // Keep the headless session only while calendar reads are enabled.
+    private void EnsureKeepAlive(CancellationToken token)
     {
-        if (Interlocked.Exchange(ref _keepAliveStarted, 1) != 0) return;
-        var t = new Thread(() =>
+        lock (_keeperGate)
+        {
+            if (token.IsCancellationRequested || (_keeperStarted && _keeperToken == token)) return;
+            _keeperToken = token;
+            _keeperStarted = true;
+        }
+        var thread = new Thread(() =>
         {
             object? held = null;
             try
             {
+                token.ThrowIfCancellationRequested();
                 var type = Type.GetTypeFromProgID("Outlook.Application");
                 if (type != null) held = Activator.CreateInstance(type);
-                Thread.Sleep(Timeout.Infinite);
+                token.WaitHandle.WaitOne();
             }
-            catch { Interlocked.Exchange(ref _keepAliveStarted, 0); }
-            finally { GC.KeepAlive(held); }
-        })
-        { IsBackground = true, Name = "WinNotch.OutlookKeepAlive" };
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
+            catch { }
+            finally
+            {
+                ReleaseCom(held);
+                lock (_keeperGate) if (_keeperToken == token) _keeperStarted = false;
+            }
+        }) { IsBackground = true, Name = "WinNotch.OutlookKeepAlive" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
     }
 
     /// <summary>Start Outlook now (user clicked the prompt) and reload.</summary>
     public void StartOutlookAndRefresh()
     {
+        if (!IsEnabled) return;
         OutlookAvailable = true;
         RefreshEvents();
     }
@@ -379,6 +426,7 @@ public class CalendarService : IDisposable
 
     public void Dispose()
     {
-        _refreshTimer?.Stop();
+        _disposed = true;
+        Stop();
     }
 }
