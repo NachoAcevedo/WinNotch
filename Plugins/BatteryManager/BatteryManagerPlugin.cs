@@ -7,12 +7,12 @@ using WinNotch.Services;
 
 namespace PersonalCards.BatteryManager;
 
-[WinNotchPlugin("personal.card.batterymanager", "BatteryManager", "1.0.16", "Nacho_114")]
+[WinNotchPlugin("personal.card.batterymanager", "BatteryManager", "1.0.17", "Nacho_114")]
 public sealed class BatteryManagerPlugin : CardPluginBase, IConfigurablePlugin
 {
     public override string Id => "personal.card.batterymanager";
     public override string Name => "BatteryManager";
-    public override string Version => "1.0.16";
+    public override string Version => "1.0.17";
     public override string Author => "Nacho_114";
     public override string Description => "Batería de periféricos Bluetooth y USB compatibles.";
     public override string CardKey => "batterymanager";

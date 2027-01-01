@@ -1,13 +1,10 @@
-using System.Diagnostics;
 using System.IO;
-using System.Text.Json;
 using System.Windows.Threading;
 
 namespace PersonalCards.BatteryManager;
 
 internal sealed class BatteryMonitor
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromMinutes(2) };
     private readonly DispatcherTimer _nextAlert = new() { Interval = TimeSpan.FromSeconds(3) };
     // Al iniciar con Windows el Bluetooth puede no estar listo: si la primera lectura viene
@@ -66,6 +63,7 @@ internal sealed class BatteryMonitor
         _online.Clear();
         _connections.Clear();
         _scan?.Cancel();
+        Jbl.Stop();
         _lastReadings.Clear();
         _full.Clear();
         _rawSnapshot = null;
@@ -77,67 +75,42 @@ internal sealed class BatteryMonitor
     {
         if (!_poll.IsEnabled || _scan != null) return;
 
-        string reader = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "WinNotch", "BatteryManager", "Reader", "BatteryReader.exe");
-        if (!File.Exists(reader))
-        {
-            UpdateStatus("Falta el lector de BatteryManager en la carpeta Reader.");
-            return;
-        }
-
-        using var scan = new CancellationTokenSource();
-        _scan = scan;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(scan.Token);
+        var scan = new CancellationTokenSource();
+        var timeout = CancellationTokenSource.CreateLinkedTokenSource(scan.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
-        using var process = new Process
-        {
-            StartInfo = new ProcessStartInfo(reader)
-            {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                WorkingDirectory = Path.GetDirectoryName(reader)!
-            }
-        };
-
-        process.StartInfo.ArgumentList.Add("--history");
-        process.StartInfo.ArgumentList.Add(Path.Combine(Path.GetDirectoryName(reader)!, "..", "history.json"));
-        if (_preferences.PlayStationFullMode) process.StartInfo.ArgumentList.Add("--playstation-full-mode");
-
+        _scan = scan;
+        string history = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "WinNotch", "BatteryManager", "history.json");
+        bool playStation = _preferences.PlayStationFullMode;
+        var errors = new List<string>();
+        var reading = Task.Factory.StartNew(() => BatteryReader.Read(history, playStation, timeout.Token, errors),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
             if (Snapshot is null) UpdateStatus("Buscando dispositivos…");
-            process.Start();
-            try
-            {
-                var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-                var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-                await Task.WhenAll(output, errors, process.WaitForExitAsync(timeout.Token));
-                if (process.ExitCode != 0) throw new IOException("El lector no terminó correctamente.");
-                var snapshot = JsonSerializer.Deserialize<BatterySnapshot>(await output, JsonOptions)
-                    ?? throw new JsonException("Respuesta vacía.");
-                timeout.Token.ThrowIfCancellationRequested();
-                Apply(snapshot);
-            }
-            finally
-            {
-                if (!process.HasExited)
-                {
-                    try { process.Kill(entireProcessTree: true); }
-                    catch (InvalidOperationException) { }
-                }
-            }
+            var snapshot = await reading.WaitAsync(timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            foreach (string error in errors) _log("lector fallido: " + error);
+            Apply(snapshot);
         }
         catch (OperationCanceledException)
         {
             if (!scan.IsCancellationRequested) UpdateStatus("La lectura tardó demasiado.");
             _log("lectura cancelada o vencida");
         }
-        catch (Exception error) when (error is IOException or JsonException or System.ComponentModel.Win32Exception)
+        catch (Exception error)
         {
             UpdateStatus("No se pudieron leer las baterías.");
             _log("lectura fallida: " + error.Message);
         }
-        finally { _scan = null; }
+        finally
+        {
+            // A driver call that hangs cannot be interrupted: no other scan starts until this one returns.
+            await reading.ContinueWith(_ => { }, TaskScheduler.Default);
+            _scan = null;
+            timeout.Dispose();
+            scan.Dispose();
+        }
     }
 
     internal void Apply(BatterySnapshot snapshot)
